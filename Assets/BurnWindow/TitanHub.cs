@@ -33,6 +33,7 @@ namespace BurnWindow
         private int row;
         private bool branch;
         private string message;
+        private bool confirmingDelete;
         private TrialRecord modifiedBest;
         private PreRaceLineup lineup;
         private CraftPortraits portraits;
@@ -92,6 +93,7 @@ namespace BurnWindow
             row = 0;
             branch = false;
             message = null;
+            confirmingDelete = false;
             if (Tab == TitanMode.Championship)
                 Reload();
             RebuildActions();
@@ -180,6 +182,8 @@ namespace BurnWindow
 
         private void InvokeAction(int index)
         {
+            if (index != actions.Count - 1)
+                confirmingDelete = false;
             actions[index].Select();
             RebuildActions();
         }
@@ -199,7 +203,24 @@ namespace BurnWindow
                 case TitanMode.ModifiedTrial: BuildTrialActions(); break;
                 case TitanMode.Cup: BuildCupActions(); break;
             }
+            Add(confirmingDelete ? "Delete all saves   /   PRESS AGAIN TO ERASE" : "Delete all saves", DeleteAllSaves);
             row = Mathf.Clamp(row, 0, actions.Count - 1);
+        }
+
+        // Two presses on the last row: the first arms it, the second erases records, settings and season.
+        private void DeleteAllSaves()
+        {
+            if (!confirmingDelete)
+            {
+                confirmingDelete = true;
+                return;
+            }
+
+            confirmingDelete = false;
+            bool deleted = DevPanel.DeleteAllSaves();
+            ResetSelection();
+            SelectPage(Tab, Kind);
+            message = deleted ? "All saves deleted." : "Saves could not be deleted. Close other programs using them and try again.";
         }
 
         private ChampionshipKind DisciplineAt(int index) => index switch
