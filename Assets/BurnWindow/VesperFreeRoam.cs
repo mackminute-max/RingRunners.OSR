@@ -7,6 +7,7 @@ namespace BurnWindow
     {
         private VesperCity city;
         private IGroundVehicle vehicle;
+        private GroundSession groundSession;
         private Transform[] wheels;
         private float previousStep, recoverFor, rememberIn;
         private Vector3 safePosition;
@@ -21,12 +22,14 @@ namespace BurnWindow
 
         private void Awake()
         {
+            groundSession = new GroundSession();
             previousStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
             city = new VesperCity(transform);
             riding = TitanHub.GroundMotorcycle;
-            (vehicle, _, wheels) = GroundTimeTrial.CreateVehicle(transform, city, riding, Contact,
-                CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
+            Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
+            (vehicle, _, wheels) = GroundTimeTrial.CreateVehicle(transform, city, riding, Contact, selected.Paint,
+                riding ? null : selected.CreateGroundHandlingProfile(), groundSession);
             var lamp = new GameObject("Vehicle headlights", typeof(Light));
             lamp.transform.SetParent(vehicle.Body.transform, false);
             lamp.transform.SetLocalPositionAndRotation(new Vector3(0f, .66f, riding ? .87f : 2.28f),
@@ -50,13 +53,14 @@ namespace BurnWindow
 
         private void OnDestroy()
         {
+            groundSession?.End();
             Time.fixedDeltaTime = previousStep;
         }
 
         private void Update()
         {
             if (!DevPanel.BlocksControls && !Smoke)
-                input = GroundTimeTrial.ReadControls(riding);
+                input = DevPanel.GroundEditorCapturesKeyboard ? default : GroundTimeTrial.ReadControls(riding);
         }
 
         private void FixedUpdate()

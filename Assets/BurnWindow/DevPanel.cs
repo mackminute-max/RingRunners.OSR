@@ -89,6 +89,8 @@ namespace BurnWindow
 
         internal static bool BlocksControls =>
             instance != null && (instance.open || instance.toggleFrame == Time.frameCount);
+        internal static bool GroundEditorCapturesKeyboard => instance != null && !instance.open &&
+            instance.editorSession == GroundSession.Active && instance.groundEditor?.CapturesKeyboard == true;
 
         private IRacePauseActions raceActions;
         private bool open;
@@ -105,14 +107,23 @@ namespace BurnWindow
         private int row;
         private float resumeScale;
         private bool resumeAudioPause;
+        private bool groundTelemetry;
+        private GroundSession editorSession;
+        private GroundProfileEditor groundEditor;
 
         private bool OptionsSelected => tab == OptionsTab;
         private bool FuelSelected => tab == FuelTab;
         private bool HoverSelected => tab == HoverTab;
         private bool GroundSelected => tab is CarTab or MotorcycleTab;
         private bool MotorcycleSelected => tab == MotorcycleTab;
+        private static bool CanOpenProvingGround => !TitanHub.GroundMotorcycle &&
+            SceneManager.GetActiveScene().name != TrialCourses.ProvingGround &&
+            Application.CanStreamedLevelBeLoaded(TrialCourses.ProvingGround);
         private (GroundChannel Channel, string Label)[] GroundRows => MotorcycleSelected ? MotorcycleRows : CarRows;
         private GroundTuning GroundProfile => MotorcycleSelected ? Settings.MotorcycleHandling : Settings.CarHandling;
+        private int GroundOptionsRow => GroundRows.Length + (CanOpenProvingGround ? 2 : 1);
+        private int GroundLastRow => MotorcycleSelected ? GroundRows.Length :
+            GroundOptionsRow + (GroundSession.Active?.Player != null ? 3 : 2);
         private bool AudioSelected => tab is BlackshoreAudioTab or OrbitalAudioTab;
         private bool OrbitalAudioSelected => tab == OrbitalAudioTab;
         private bool OrbitalHandlingSelected => tab == RedMeridianTab;
@@ -154,6 +165,7 @@ namespace BurnWindow
                 TrialCourses.Blackshore => FindAnyObjectByType<BlackshoreTimeTrial>(),
                 TrialCourses.RedMeridian => FindAnyObjectByType<RedMeridianTimeTrial>(),
                 TrialCourses.VesperDome => FindAnyObjectByType<VesperFreeRoam>(),
+                TrialCourses.ProvingGround => FindAnyObjectByType<ProvingGround>(),
                 TrialCourses.CopperRidge => FindAnyObjectByType<GroundTimeTrial>(),
                 TrialCourses.Breakwater or TrialCourses.Kestrel or TrialCourses.Switchyard => FindAnyObjectByType<BreakwaterRace>(),
                 _ => null
@@ -169,6 +181,14 @@ namespace BurnWindow
 
         private void Update()
         {
+            if (editorSession != GroundSession.Active)
+            {
+                groundEditor = null;
+                editorSession = null;
+            }
+            if (GroundSession.Active?.Player != null && Input.GetKeyDown(KeyCode.F4))
+                groundTelemetry = !groundTelemetry;
+
             Gamepad pad = TrialInput.Pad;
             if (confirmingReset)
             {
@@ -197,7 +217,8 @@ namespace BurnWindow
             int up = Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0;
             int down = Input.GetKeyDown(KeyCode.DownArrow) || pad?.dpad.down.wasPressedThisFrame == true ? 1 : 0;
             int lastRow = OptionsSelected ? (raceActions == null ? CloseRow : ReturnToHubRow) :
-                FuelSelected ? FuelExportRow : HoverSelected ? HoverResetRow : GroundSelected ? GroundRows.Length : ResetRow;
+                FuelSelected ? FuelExportRow : HoverSelected ? HoverResetRow :
+                GroundSelected ? GroundLastRow : ResetRow;
             row = Mathf.Clamp(row + down - up, 0, feedbackSelected ? FeedbackBackRow : lastRow);
 
             bool left = Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true;
@@ -254,7 +275,11 @@ namespace BurnWindow
 
             if (GroundSelected)
             {
-                if (activate && row == GroundRows.Length)
+                if (activate && !MotorcycleSelected && row >= GroundOptionsRow)
+                    ChooseGroundOption(row - GroundOptionsRow);
+                else if (activate && !MotorcycleSelected && row == GroundRows.Length + 1 && CanOpenProvingGround)
+                    OpenProvingGround();
+                else if (activate && row == GroundRows.Length)
                     ResetGround();
                 else if (row < GroundRows.Length && left != right)
                 {
@@ -304,6 +329,40 @@ namespace BurnWindow
         {
             GroundProfile.Set(channel, value);
             dirty = true;
+        }
+
+        internal static void CycleGroundPreset()
+        {
+            Settings.GroundPreset = GroundHandlingProfile.NextPreset(Settings.GroundPreset);
+            instance?.GroundSelectionChanged();
+        }
+
+        internal static void CycleGroundGravity()
+        {
+            Settings.GroundGravity = GroundSession.NextGravity(Settings.GroundGravity);
+            instance?.GroundSelectionChanged();
+        }
+
+        private void GroundSelectionChanged()
+        {
+            dirty = true;
+            if (!open)
+                SaveIfChanged();
+        }
+
+        private void ChooseGroundOption(int option)
+        {
+            switch (option)
+            {
+                case 0: CycleGroundPreset(); break;
+                case 1: CycleGroundGravity(); break;
+                case 2: groundTelemetry = !groundTelemetry; break;
+                case 3:
+                    editorSession = GroundSession.Active;
+                    groundEditor = new GroundProfileEditor(editorSession);
+                    Toggle();
+                    break;
+            }
         }
 
         private void ResetGround()
@@ -357,6 +416,12 @@ namespace BurnWindow
                 actions.RestartRace();
             else
                 actions.ReturnToRacingHub();
+        }
+
+        private void OpenProvingGround()
+        {
+            Toggle();
+            RaceLaunch.Load(TrialCourses.ProvingGround, RaceMode.TimeTrial);
         }
 
         private static void ApplyDisplay()
@@ -564,7 +629,10 @@ namespace BurnWindow
         private void OnGUI()
         {
             if (!open)
+            {
+                DrawGroundTools();
                 return;
+            }
 
             int previousDepth = GUI.depth;
             Matrix4x4 previousMatrix = GUI.matrix;
@@ -579,6 +647,25 @@ namespace BurnWindow
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             DrawPanel(width, height);
 
+            GUI.depth = previousDepth;
+            GUI.matrix = previousMatrix;
+        }
+
+        private void DrawGroundTools()
+        {
+            GroundDriving car = GroundSession.Active?.Player;
+            if (car == null || (!groundTelemetry && groundEditor == null))
+                return;
+
+            Matrix4x4 previousMatrix = GUI.matrix;
+            int previousDepth = GUI.depth;
+            float scale = Mathf.Min(Screen.width / 1024f, Screen.height / 576f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            GUI.depth = -100;
+            if (groundTelemetry)
+                car.Telemetry.Draw(Screen.width / scale);
+            if (editorSession == GroundSession.Active && groundEditor != null && !groundEditor.Draw())
+                groundEditor = null;
             GUI.depth = previousDepth;
             GUI.matrix = previousMatrix;
         }
@@ -700,8 +787,7 @@ namespace BurnWindow
                     "The two settings blend between those speeds.", 15, Light);
             }
             else
-                Label(new Rect(x + 635f, y + 132f, 372f, 44f),
-                    "Steering angle sets how far the front wheels can turn.", 15, Light);
+                DrawGroundOptions(x + 635f, y + 132f);
             int resetRow = GroundRows.Length;
             if (RetroConsole.Button(new Rect(x + 25f, y + 436f, 224f, 35f), "Reset this vehicle", row == resetRow))
             {
@@ -710,6 +796,9 @@ namespace BurnWindow
             }
             if (RetroConsole.Button(new Rect(x + 270f, y + 436f, 170f, 35f), "Close and apply"))
                 Toggle();
+            if (!MotorcycleSelected && CanOpenProvingGround &&
+                RetroConsole.Button(new Rect(x + 461f, y + 436f, 180f, 35f), "Proving ground", row == resetRow + 1))
+                OpenProvingGround();
 
             string message = saveFailed ? "Settings could not be saved. Close the panel to retry." :
                 "Applies on resume. Fuel > Export all tunings includes both ground profiles.";
@@ -717,6 +806,26 @@ namespace BurnWindow
             Label(new Rect(x + 25f, y + 522f, 1000f, 22f),
                 TrialInput.Pad == null ? "Arrows to adjust   •   Enter to select   •   Page Up / Down for tabs" :
                 "D-pad to adjust   •   Cross to select   •   L1 / R1 for tabs", 14, Muted);
+        }
+
+        private void DrawGroundOptions(float x, float y)
+        {
+            DrawGroundOption(x, y, 0, $"Handling   /   {GroundHandlingProfile.PresetName(Settings.GroundPreset)}");
+            DrawGroundOption(x, y, 1, $"Gravity   /   {GroundSession.GravityName(Settings.GroundGravity)}");
+            Label(new Rect(x, y + 80f, 372f, 22f), "Handling and gravity apply at the next Ground scene load.", 15, Muted);
+            DrawGroundOption(x, y + 30f, 2, groundTelemetry ? "Telemetry ON   /   F4" : "Telemetry OFF   /   F4");
+            if (GroundSession.Active?.Player != null)
+                DrawGroundOption(x, y + 30f, 3, "Open live profile editor");
+        }
+
+        private void DrawGroundOption(float x, float y, int option, string label)
+        {
+            int optionRow = GroundOptionsRow + option;
+            if (RetroConsole.Button(new Rect(x, y + option * 40f, 350f, 33f), label, row == optionRow))
+            {
+                row = optionRow;
+                ChooseGroundOption(option);
+            }
         }
 
         private void DrawHoverControls(float x, float y)
@@ -868,11 +977,12 @@ namespace BurnWindow
             string scene = SceneManager.GetActiveScene().name;
             if (scene is TrialCourses.Breakwater or TrialCourses.Kestrel or TrialCourses.Switchyard)
                 DrawBreakwaterControls(x + 499, y + 137);
-            else if (scene is TrialCourses.CopperRidge or TrialCourses.VesperDome)
+            else if (scene is TrialCourses.CopperRidge or TrialCourses.VesperDome or TrialCourses.ProvingGround)
             {
                 float cx = x + 499;
                 float cy = y + 137;
-                bool bike = TitanHub.GroundMotorcycle;
+                bool proving = scene == TrialCourses.ProvingGround;
+                bool bike = !proving && TitanHub.GroundMotorcycle;
                 Title(new Rect(cx, cy, 506, 24), bike ? "MOTORCYCLE" : "GROUND RACING", 17, Accent);
                 Label(new Rect(cx, cy + 29, 506, 22), bike ? "Left stick    Lean / steer        A / D" :
                     "Left stick    Steering            A / D", 14, Light);
@@ -880,7 +990,9 @@ namespace BurnWindow
                 Label(new Rect(cx, cy + 73, 506, 22), bike ? "R1            Rear brake          Space" :
                     "R1            Handbrake           Space", 14, Light);
                 Label(new Rect(cx, cy + 95, 506, 22), bike ? "Right stick   Tuck / sit back     Up / Down" :
-                    "L1            Reverse             R", 14, Light);
+                    proving ? "L1            Reverse             Q" : "L1            Reverse             R", 14, Light);
+                if (proving)
+                    Label(new Rect(cx, cy + 117, 506, 22), "              Reset to start      R", 14, Light);
             }
             else
             {
@@ -892,7 +1004,13 @@ namespace BurnWindow
             {
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && raceActions.CanRestart;
-                if (RetroConsole.Button(new Rect(x + 499, y + 426, 246, 34), scene == TrialCourses.VesperDome ? "Return to plaza" : "Restart race", row == RestartRaceRow))
+                string restart = scene switch
+                {
+                    TrialCourses.VesperDome => "Return to plaza",
+                    TrialCourses.ProvingGround => "Reset to start",
+                    _ => "Restart race"
+                };
+                if (RetroConsole.Button(new Rect(x + 499, y + 426, 246, 34), restart, row == RestartRaceRow))
                     ChooseRaceAction(RestartRaceRow);
                 GUI.enabled = enabled && TrialInput.HasMenu;
                 if (RetroConsole.Button(new Rect(x + 759, y + 426, 246, 34), "Return to racing hub", row == ReturnToHubRow))

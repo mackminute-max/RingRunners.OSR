@@ -10,6 +10,7 @@ namespace BurnWindow
         internal const float GridLane = 2.2f;
         private GroundCourse course;
         private IGroundVehicle vehicle;
+        private GroundSession groundSession;
         private MotorcycleDriving motorcycle;
         private TimedGates timing;
         private ArcadeRace arcade;
@@ -32,19 +33,28 @@ namespace BurnWindow
         private bool ResultsReady => arcade?.Over ?? timing.Finished;
         private GroundRolloverVerification rollCheck;
         private MotorcycleVerification bikeCheck;
+        private GroundHandlingVerification handlingCheck;
 
         private void Awake()
         {
+            groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.GroundHandlingSmoke)
+            {
+                handlingCheck = new GroundHandlingVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             course = new GroundCourse(transform);
             timing = new TimedGates(course.Gates, allowLapSkip: false);
             seasonEvent = GroundSeasonEvent.Pending;
             GroundSeasonEvent.Pending = null;
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
+            Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             Transform shell;
-            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact,
-                CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
+            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact, selected.Paint,
+                useBike ? null : selected.CreateGroundHandlingProfile(), groundSession);
             motorcycle = vehicle as MotorcycleDriving;
             vehicle.Reset(Vector3.zero, Quaternion.identity);
             vehicle.DrawWheels(wheels);
@@ -52,8 +62,9 @@ namespace BurnWindow
             {
                 int[] ids = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
                 rivals = new GroundRival[ids.Length];
+                Vehicle stock = VehicleCatalog.Stock(Discipline.Ground);
                 for (int i = 0; i < rivals.Length; i++)
-                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty);
+                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty, stock.CreateGroundHandlingProfile());
                 arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
                     gridOffset: GridOffset, simulateContacts: false);
                 if (seasonEvent == null)
@@ -100,7 +111,8 @@ namespace BurnWindow
         }
 
         internal static (IGroundVehicle Vehicle, Transform Shell, Transform[] Wheels) CreateVehicle(
-            Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact, Color? paint = null)
+            Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact,
+            Color? paint = null, GroundHandlingProfile profile = null, GroundSession playerSession = null)
         {
             var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
             body.transform.SetParent(parent, false);
@@ -119,12 +131,16 @@ namespace BurnWindow
                 return (new MotorcycleDriving(body, surface, rider), shell, wheels);
             }
 
-            (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint);
-            return (new GroundDriving(body, surface), model, carWheels);
+            profile = playerSession?.PlayerProfile(profile) ?? profile ?? GroundHandlingProfile.Club();
+            (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint, profile.WheelRadius);
+            var car = new GroundDriving(body, surface, profile, carWheels);
+            playerSession?.Register(car);
+            return (car, model, carWheels);
         }
 
         private void OnDestroy()
         {
+            groundSession?.End();
             if (previousFixedStep > 0f)
                 Time.fixedDeltaTime = previousFixedStep;
         }
@@ -187,8 +203,13 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
+            if (handlingCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
+            if (DevPanel.GroundEditorCapturesKeyboard)
+            {
+                input = default;
+                return;
+            }
 
             var pad = TrialInput.Pad;
             bool confirm = Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true;
@@ -204,7 +225,7 @@ namespace BurnWindow
                 Launch();
         }
 
-        internal static GroundInput ReadControls(bool riding)
+        internal static GroundInput ReadControls(bool riding, KeyCode reverseKey = KeyCode.R)
         {
             var pad = TrialInput.Pad;
             float keyboard = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
@@ -218,7 +239,7 @@ namespace BurnWindow
                 Throttle = Input.GetKey(KeyCode.W) ? 1f : pad?.rightTrigger.ReadValue() ?? 0f,
                 Brake = Input.GetKey(KeyCode.S) ? 1f : pad?.leftTrigger.ReadValue() ?? 0f,
                 Handbrake = Input.GetKey(KeyCode.Space) || pad?.rightShoulder.isPressed == true,
-                Reverse = !riding && (Input.GetKey(KeyCode.R) || pad?.leftShoulder.isPressed == true),
+                Reverse = !riding && (Input.GetKey(reverseKey) || pad?.leftShoulder.isPressed == true),
                 RiderWeight = riding ? TrialInput.Blend(pitchKeys,
                     GroundAxis(pad?.rightStick.y.ReadUnprocessedValue() ?? 0f, tuning.Get(GroundChannel.WeightDeadzone))) : 0f
             };
@@ -232,10 +253,15 @@ namespace BurnWindow
 
         private void FixedUpdate()
         {
+            float dt = Time.fixedDeltaTime;
+            if (handlingCheck != null)
+            {
+                handlingCheck.Step(dt);
+                return;
+            }
             if (DevPanel.BlocksControls)
                 return;
 
-            float dt = Time.fixedDeltaTime;
             if (rollCheck != null)
             {
                 rollCheck.Step(dt);
@@ -488,6 +514,9 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
+            if (handlingCheck != null)
+                return;
+
             vehicle.DrawWheels(wheels);
             arcade?.Render();
             ghost?.Draw(Mathf.Clamp(Time.time - Time.fixedTime, 0f, Time.fixedDeltaTime));
@@ -572,7 +601,7 @@ namespace BurnWindow
         void IRacePauseActions.RestartRace() => Restart();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 
-        private static (Transform, Transform[]) CreateBody(Transform root, Color? paint)
+        private static (Transform, Transform[]) CreateBody(Transform root, Color? paint, float wheelRadius)
         {
             var shell = new GameObject("CR-04 body").transform;
             shell.SetParent(root, false);
@@ -614,7 +643,7 @@ namespace BurnWindow
                     var hub = new GameObject("Wheel hub").transform;
                     hub.SetParent(shell, false);
                     wheels[index] = hub;
-                    Cylinder(hub, "Tire", Vector3.zero, GroundDriving.Radius, .30f, rubber);
+                    Cylinder(hub, "Tire", Vector3.zero, wheelRadius, .30f, rubber);
                     Cylinder(hub, "Alloy", new Vector3(sign * .147f, 0, 0), .233f, .035f, chrome);
                     Cylinder(hub, "Hub cap", new Vector3(sign * .167f, 0, 0), .095f, .023f, black);
                     for (int lug = 0; lug < 5; lug++)

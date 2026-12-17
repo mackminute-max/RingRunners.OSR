@@ -12,8 +12,10 @@ namespace BurnWindow
         internal readonly int Cost;
         internal readonly int RequiredLevel;
         internal readonly Color Paint;
+        private readonly Func<GroundHandlingProfile> createGroundHandlingProfile;
 
-        internal Vehicle(string id, string name, Discipline discipline, int cost, int requiredLevel, Color paint)
+        internal Vehicle(string id, string name, Discipline discipline, int cost, int requiredLevel, Color paint,
+            Func<GroundHandlingProfile> createGroundHandlingProfile = null)
         {
             Id = id;
             Name = name;
@@ -21,7 +23,10 @@ namespace BurnWindow
             Cost = cost;
             RequiredLevel = requiredLevel;
             Paint = paint;
+            this.createGroundHandlingProfile = createGroundHandlingProfile;
         }
+
+        internal GroundHandlingProfile CreateGroundHandlingProfile() => createGroundHandlingProfile?.Invoke();
     }
 
     internal static class VehicleCatalog
@@ -31,13 +36,13 @@ namespace BurnWindow
             new("stratos-s4", "STRATOS S-4 KESTREL", Discipline.Atmospheric, 0, 1, new Color(.90f, .64f, .24f)),
             new("crius-u12", "CRIUS U-12 DOCKHAND", Discipline.Orbital, 0, 1, new Color(.71f, .76f, .83f)),
             new("van-rijn-vr80", HoverCourse.Chassis, Discipline.AntiGrav, 0, 1, new Color(.29f, .57f, .88f)),
-            new("vanden-v240", GroundCourse.Car, Discipline.Ground, 0, 1, new Color(.035f, .44f, .39f)),
+            new("vanden-v240", GroundCourse.Car, Discipline.Ground, 0, 1, new Color(.035f, .44f, .39f), GroundHandlingProfile.Club),
 
             // PLACEHOLDER roster and prices, retune
             new("meridian-m7", "Meridian M-7 Skiff", Discipline.Atmospheric, 500, 2, new Color(.79f, .23f, .16f)),
             new("kessler-k3", "Kessler K-3 Courier", Discipline.Orbital, 600, 2, new Color(.25f, .66f, .39f)),
             new("van-rijn-vr95", "Van Rijn VR-95 Sprint", Discipline.AntiGrav, 600, 3, new Color(.62f, .35f, .83f)),
-            new("vanden-v310", "Vanden V-310 Sport", Discipline.Ground, 800, 3, new Color(.88f, .36f, .13f))
+            new("vanden-v310", "Vanden V-310 Sport", Discipline.Ground, 800, 3, new Color(.88f, .36f, .13f), GroundHandlingProfile.Club)
         };
 
         internal static IEnumerable<Vehicle> For(Discipline discipline)

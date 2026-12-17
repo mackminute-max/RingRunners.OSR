@@ -14,6 +14,7 @@ namespace BurnWindow.Editor
         private const string BuildPath = "Builds/RingRunners OSR/RingRunners OSR.exe";
         private const string MenuScene = "Assets/BurnWindow/Scenes/CourseSelection.unity";
         private const string CityScene = "Assets/BurnWindow/Scenes/VesperDome.unity";
+        private const string ProvingGroundScene = "Assets/BurnWindow/Scenes/Proving Ground.unity";
         private const string GroundScene = "Assets/BurnWindow/Scenes/CopperRidgeRun.unity";
         private const string SwitchyardScene = "Assets/BurnWindow/Scenes/SwitchyardCut.unity";
         private const string KestrelScene = "Assets/BurnWindow/Scenes/KestrelTransferLoop.unity";
@@ -77,6 +78,7 @@ namespace BurnWindow.Editor
             EnsureScene(SwitchyardScene, "Switchyard Cut", typeof(BreakwaterRace));
             EnsureScene(GroundScene, "Copper Ridge Run", typeof(GroundTimeTrial));
             EnsureScene(CityScene, "Vesper Dome", typeof(VesperFreeRoam));
+            EnsureScene(ProvingGroundScene, "Proving Ground", typeof(ProvingGround));
             EditorBuildSettings.scenes = new[]
             {
                 new EditorBuildSettingsScene(MenuScene, true),
@@ -86,14 +88,16 @@ namespace BurnWindow.Editor
                 new EditorBuildSettingsScene(KestrelScene, true),
                 new EditorBuildSettingsScene(SwitchyardScene, true),
                 new EditorBuildSettingsScene(GroundScene, true),
-                new EditorBuildSettingsScene(CityScene, true)
+                new EditorBuildSettingsScene(CityScene, true),
+                new EditorBuildSettingsScene(ProvingGroundScene, true)
             };
 
             AssetDatabase.SaveAssets();
             Directory.CreateDirectory(Path.GetDirectoryName(BuildPath));
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { MenuScene, ScenePath, OrbitalScene, BreakwaterScene, KestrelScene, SwitchyardScene, GroundScene, CityScene },
+                scenes = new[] { MenuScene, ScenePath, OrbitalScene, BreakwaterScene, KestrelScene, SwitchyardScene,
+                    GroundScene, CityScene, ProvingGroundScene },
                 locationPathName = BuildPath,
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None
