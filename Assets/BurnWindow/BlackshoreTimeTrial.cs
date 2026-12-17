@@ -52,7 +52,7 @@ namespace BurnWindow
                 var rivals = new IArcadeRival[ids.Length];
                 for (int i = 0; i < ids.Length; i++)
                     rivals[i] = view.CreateRival(ids[i], difficulty, start);
-                arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids);
+                arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids) { CareerDiscipline = Discipline.Atmospheric };
             }
             else
                 ghost = new TrialGhost(titanEvent?.ModifiedRecord ?? TrialCourses.BlackshoreRecord,

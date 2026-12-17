@@ -41,7 +41,7 @@ namespace BurnWindow
                     new BreakwaterPilot(course, view, rivals[1], difficulty),
                     new BreakwaterPilot(course, view, rivals[2], difficulty)
                 };
-                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset);
+                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset) { CareerDiscipline = Discipline.AntiGrav };
             }
             else
                 ghost = new TrialGhost(course.Record, timing, TrialGhost.CreateModel(model), TrialVerification.Folder);

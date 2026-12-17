@@ -161,6 +161,9 @@ namespace BurnWindow
 
         internal bool Armed { get; private set; }
         internal bool Over { get; private set; }
+        /// <summary>Set by the race mode so a finished race pays into the career profile; null skips payout.</summary>
+        internal Discipline? CareerDiscipline { get; set; }
+        private bool paid;
         internal float Countdown { get; private set; }
         internal float RaceTime { get; private set; }
         internal ArcadeDifficulty Difficulty { get; }
@@ -190,6 +193,7 @@ namespace BurnWindow
         {
             Armed = arm;
             Over = false;
+            paid = false;
             Countdown = CountdownDuration;
             RaceTime = 0f;
             Array.Clear(contacts, 0, contacts.Length);
@@ -292,7 +296,18 @@ namespace BurnWindow
             }
 
             Array.Sort(standings, Compare);
+            if (Over && !paid && Countdown <= 0f)
+                PayCareer();
             return playerCrossed;
+        }
+
+        private void PayCareer()
+        {
+            paid = true;
+            if (CareerDiscipline == null || entries.Length < 2)
+                return;
+            int position = Array.FindIndex(standings, entry => entry.Index == 0) + 1;
+            CareerProfile.Current.RecordRace(CareerDiscipline.Value, position, Player.Timing.Finished && !Player.Retired, entries.Length);
         }
 
         private void ResolveContacts()

@@ -535,6 +535,7 @@ namespace BurnWindow
             float y = (h - 576f) * .5f;
 
             Title(new Rect(x, y + 1, 740, 65), GameProfile.Title, 44, RetroConsole.Ivory);
+            Label(new Rect(x + 518, y + 40, 492, 26), CareerProfile.Current.Summary, 15, RetroConsole.Amber);
             string[] pages = { "CHAMPIONSHIP", "TIME TRIALS", "CUSTOM CUPS" };
             for (int i = 0; i < pages.Length; i++)
                 if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], (int)Tab == i) && !DevPanel.BlocksControls)

@@ -55,7 +55,7 @@ namespace BurnWindow
                 for (int i = 0; i < ids.Length; i++)
                     rivals[i] = view.CreateRival(ids[i], Gates[0], difficulty, build.Career);
                 float limit = course.Laps > 1 ? 450f : build.Career ? OrbitalSeasonCourses.TimeLimit : RedMeridianCourse.ArcadeTimeLimit;
-                arcade = new ArcadeRace(timing, rivals, difficulty, limit, ids);
+                arcade = new ArcadeRace(timing, rivals, difficulty, limit, ids) { CareerDiscipline = Discipline.Orbital };
             }
             else
                 ghost = new TrialGhost(seasonEvent?.Record ?? TrialCourses.RedMeridianRecord, timing, view.CreateGhost(), TrialVerification.Folder);
