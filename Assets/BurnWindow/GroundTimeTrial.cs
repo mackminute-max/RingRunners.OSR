@@ -1,0 +1,478 @@
+using UnityEngine;
+
+namespace BurnWindow
+{
+    public sealed class GroundTimeTrial : MonoBehaviour, IRacePauseActions
+    {
+        private GroundCourse course;
+        private IGroundVehicle vehicle;
+        private MotorcycleDriving motorcycle;
+        private TimedGates timing;
+        private TrialGhost ghost;
+        private Transform[] wheels;
+        private GroundInput input;
+        private float station, previousFixedStep, impactAt, offTrackTime;
+        private bool launched, snapCamera;
+        private bool smoke, secondRun, ghostSeen;
+        private float smokeTime, topSpeed, lastSmokeLog;
+        private int maxContacts;
+        private bool sawBrake, sawShift, sawLean, sawTuck;
+        private bool Riding => motorcycle != null;
+        private GroundRolloverVerification rollCheck;
+        private MotorcycleVerification bikeCheck;
+
+        private void Awake()
+        {
+            previousFixedStep = Time.fixedDeltaTime;
+            Time.fixedDeltaTime = .01f;
+            course = new GroundCourse(transform);
+            timing = new TimedGates(course.Gates, allowLapSkip: false);
+            bool useBike = TitanHub.GroundMotorcycle;
+            Transform shell;
+            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact);
+            motorcycle = vehicle as MotorcycleDriving;
+            vehicle.Reset(Vector3.zero, Quaternion.identity);
+            vehicle.DrawWheels(wheels);
+            Transform replay = TrialGhost.CreateModel(shell);
+            replay.SetParent(transform, false);
+            ghost = new TrialGhost(useBike ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord, timing, replay, TrialVerification.Folder);
+            smoke = TrialVerification.GroundSmoke;
+            Restart();
+            if (TrialVerification.GroundRollSmoke && vehicle is GroundDriving car)
+                rollCheck = new GroundRolloverVerification(car, course);
+            if (TrialVerification.MotorcycleDynamicsSmoke && Riding)
+                bikeCheck = new MotorcycleVerification(motorcycle, course);
+            if (smoke)
+            {
+                Time.timeScale = 6f;
+                launched = true;
+            }
+        }
+
+        internal static (IGroundVehicle Vehicle, Transform Shell, Transform[] Wheels) CreateVehicle(
+            Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact)
+        {
+            var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
+            body.transform.SetParent(parent, false);
+            var collider = body.AddComponent<BoxCollider>();
+            collider.center = useBike ? new Vector3(0f, .42f, 0f) : new Vector3(0f, .63f, 0f);
+            collider.size = useBike ? new Vector3(.51f, .61f, 1.87f) : new Vector3(1.80f, .69f, 4.38f);
+            collider.material = new PhysicsMaterial("Chassis contact")
+            {
+                dynamicFriction = .12f, staticFriction = .16f, bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum
+            };
+            body.AddComponent<GroundContact>().Report = contact;
+            if (useBike)
+            {
+                (Transform shell, Transform[] wheels, Transform rider) = MotorcycleView.Create(body.transform);
+                return (new MotorcycleDriving(body, surface, rider), shell, wheels);
+            }
+
+            (Transform model, Transform[] carWheels) = CreateBody(body.transform);
+            return (new GroundDriving(body, surface), model, carWheels);
+        }
+
+        private void OnDestroy()
+        {
+            if (previousFixedStep > 0f)
+                Time.fixedDeltaTime = previousFixedStep;
+        }
+
+        private void Restart()
+        {
+            timing.Reset();
+            ghost.Reset();
+            launched = false;
+            input = default;
+            impactAt = float.NegativeInfinity;
+            smokeTime = lastSmokeLog = 0f;
+            ghostSeen = sawBrake = sawShift = sawLean = sawTuck = false;
+            topSpeed = 0f;
+            maxContacts = 0;
+            Reposition(8f);
+            course.SetGate(0);
+        }
+
+        private void Reposition(float at)
+        {
+            station = at;
+            GroundCourse.Frame frame = course.Sample(at);
+            vehicle.Reset(frame.At(0f, Riding ? .26f : .25f), frame.Rotation);
+            offTrackTime = 0f;
+            snapCamera = true;
+            Physics.SyncTransforms();
+        }
+
+        private void Update()
+        {
+            if (smoke || DevPanel.BlocksControls)
+                return;
+
+            var pad = TrialInput.Pad;
+            bool confirm = Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true;
+            if (timing.Finished)
+            {
+                if (confirm)
+                    ReturnToHub();
+                return;
+            }
+
+            input = ReadControls(Riding);
+            if (!launched && (confirm || input.Throttle > .06f))
+                launched = true;
+        }
+
+        internal static GroundInput ReadControls(bool riding)
+        {
+            var pad = TrialInput.Pad;
+            float keyboard = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+            float raw = pad?.leftStick.x.ReadUnprocessedValue() ?? 0f;
+            GroundTuning tuning = riding ? DevPanel.Settings.MotorcycleHandling : DevPanel.Settings.CarHandling;
+            float stick = GroundAxis(raw, tuning.Get(GroundChannel.SteeringDeadzone));
+            float pitchKeys = (Input.GetKey(KeyCode.UpArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.DownArrow) ? 1f : 0f);
+            return new GroundInput
+            {
+                Steer = TrialInput.Blend(keyboard, stick),
+                Throttle = Input.GetKey(KeyCode.W) ? 1f : pad?.rightTrigger.ReadValue() ?? 0f,
+                Brake = Input.GetKey(KeyCode.S) ? 1f : pad?.leftTrigger.ReadValue() ?? 0f,
+                Handbrake = Input.GetKey(KeyCode.Space) || pad?.rightShoulder.isPressed == true,
+                Reverse = !riding && (Input.GetKey(KeyCode.R) || pad?.leftShoulder.isPressed == true),
+                RiderWeight = riding ? TrialInput.Blend(pitchKeys,
+                    GroundAxis(pad?.rightStick.y.ReadUnprocessedValue() ?? 0f, tuning.Get(GroundChannel.WeightDeadzone))) : 0f
+            };
+        }
+
+        private static float GroundAxis(float raw, float deadzone) =>
+            Mathf.Sign(raw) * Mathf.InverseLerp(deadzone, 1f, Mathf.Abs(raw));
+
+        private Vector3 before;
+        private bool haveBefore;
+
+        private void FixedUpdate()
+        {
+            if (DevPanel.BlocksControls)
+                return;
+
+            float dt = Time.fixedDeltaTime;
+            if (rollCheck != null)
+            {
+                rollCheck.Step(dt);
+                return;
+            }
+            if (bikeCheck != null)
+            {
+                bikeCheck.Step(dt);
+                return;
+            }
+            Vector3 position = vehicle.Body.position;
+            station = course.StationNear(position, station);
+            if (launched && !timing.Finished)
+            {
+                int was = timing.Next;
+                if (haveBefore)
+                    timing.Step(before, position, dt);
+                ghost.RecordStep(was, position, vehicle.Body.rotation);
+                if (!timing.Finished)
+                    course.SetGate(timing.ActiveGateIndex);
+                else
+                {
+                    course.SetGate(-1);
+                    if (smoke)
+                    {
+                        VerifyFinish();
+                        return;
+                    }
+                }
+
+                if (!timing.Finished)
+                {
+                    GroundCourse.Frame frame = course.Sample(station);
+                    float offset = Mathf.Abs(Vector3.Dot(position - frame.Center, frame.Right));
+                    bool unsafePosition = offset > 12f || position.y < frame.Center.y - 3f ||
+                        Vector3.Dot(vehicle.Body.rotation * Vector3.up, Vector3.up) < .26f || motorcycle?.Fallen == true;
+                    offTrackTime = unsafePosition ? offTrackTime + dt : 0f;
+                    if (offTrackTime > 1.25f)
+                    {
+                        if (!Riding || Time.fixedTime - impactAt > 1.6f)
+                            timing.AddCollision();
+                        // Rejoin before the pending checkpoint and beyond the last one already credited.
+                        float previous = timing.Next == 0 ? 0f : course.GateStations[timing.Next - 1] + 1f;
+                        Reposition(Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[timing.Next] - 23f)));
+                        position = vehicle.Body.position;
+                    }
+                }
+            }
+            before = position;
+            haveBefore = true;
+
+            if (smoke && launched && !timing.Finished)
+            {
+                smokeTime += dt;
+                topSpeed = Mathf.Max(topSpeed, vehicle.Speed);
+                maxContacts = Mathf.Max(maxContacts, vehicle.Contacts);
+                sawShift |= vehicle.Gear != "1";
+                sawLean |= Riding && Mathf.Abs(motorcycle.Lean) > 20f;
+                sawTuck |= Riding && motorcycle.Tuck > .6f;
+                input = DriveForVerification();
+                sawBrake |= input.Brake > .35f;
+                if (smokeTime > lastSmokeLog + 12f)
+                {
+                    lastSmokeLog = smokeTime;
+                    Debug.Log($"COPPER RIDGE RUN gate {timing.Next}, station {station:F0}, speed {vehicle.Speed:F1}, gear {vehicle.Gear}, penalties {timing.Penalty:F0}");
+                }
+                if (smokeTime > 160f)
+                    Fail($"Timed out at checkpoint {timing.Next}.");
+            }
+
+            GroundInput applied = launched && !timing.Finished ? input :
+                new GroundInput { Brake = launched ? .6f : 1f };
+            vehicle.Step(applied, dt);
+        }
+
+        private GroundInput DriveForVerification()
+        {
+            Vector3 forward = vehicle.Body.rotation * Vector3.forward;
+            Vector3 flatForward = Vector3.ProjectOnPlane(forward, Vector3.up).normalized;
+            float look = Riding ? 4.8f + vehicle.Speed * .97f :
+                Mathf.Lerp(4.5f, 15f, Mathf.InverseLerp(0, 48f, vehicle.Speed));
+            Vector3 to = course.Sample(station + look).Center - vehicle.Body.position;
+            float angle = Vector3.SignedAngle(flatForward, Vector3.ProjectOnPlane(to, Vector3.up), Vector3.up);
+            float targetSpeed = secondRun ? (Riding ? 23f : 29f) : Riding ? 45f : 49f;
+            float cornering = Riding ? 3.1f : 8.6f;
+            float braking = Riding ? 4.8f : 6.8f;
+            for (float ahead = 0f; ahead < 105f; ahead += 8f)
+            {
+                Vector3 a = course.Sample(station + ahead).Forward;
+                Vector3 b = course.Sample(station + ahead + 14f).Forward;
+                float change = Mathf.Abs(Vector3.SignedAngle(a, b, Vector3.up)) * Mathf.Deg2Rad;
+                float curveSpeedSquared = cornering * 14f / Mathf.Max(.005f, change);
+                float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * ahead);
+                targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
+            }
+            float steer = Mathf.Clamp(angle / Mathf.Lerp(22f, 10f, vehicle.Speed / 48f), -1f, 1f);
+            if (Riding)
+            {
+                Vector3 toTarget = Vector3.ProjectOnPlane(to, Vector3.up);
+                Vector3 motion = Vector3.ProjectOnPlane(vehicle.Body.linearVelocity, Vector3.up);
+                Vector3 pathHeading = motion.sqrMagnitude > 16f ? Vector3.Lerp(flatForward, motion.normalized, .62f) : flatForward;
+                float pathAngle = Vector3.SignedAngle(pathHeading, toTarget, Vector3.up);
+                float curvature = 2f * Mathf.Sin(pathAngle * Mathf.Deg2Rad) / Mathf.Max(2f, toTarget.magnitude);
+                float speed = vehicle.Speed;
+                float lateralLimit = Mathf.Lerp(7.7f, 11.55f, Mathf.InverseLerp(7f, 23f, speed));
+                float capacity = Mathf.Min(.37f, lateralLimit / Mathf.Max(1f, speed * speed));
+                steer = Mathf.Sign(curvature) * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(curvature) / capacity), 1f / 1.12f);
+                GroundCourse.Frame frame = course.Sample(station);
+                float offset = Mathf.Abs(Vector3.Dot(vehicle.Body.position - frame.Center, frame.Right));
+                float correction = Mathf.Max(Mathf.InverseLerp(1.3f, 4.6f, offset), Mathf.InverseLerp(.32f, .98f, Mathf.Abs(steer)));
+                targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f, targetSpeed), .72f * correction);
+            }
+            return new GroundInput
+            {
+                Steer = steer,
+                Throttle = Mathf.Clamp01((targetSpeed - vehicle.Speed) * .49f + .12f),
+                Brake = Mathf.Clamp01((vehicle.Speed - targetSpeed) * .45f),
+                RiderWeight = Riding && vehicle.Speed > 13f && Mathf.Abs(angle) < 4f && targetSpeed >= vehicle.Speed - 1f ? .8f : 0f
+            };
+        }
+
+        private void VerifyFinish()
+        {
+            bool validTiming = timing.MissedGates == 0 && timing.Collisions == 0;
+            bool validRun = secondRun
+                ? ghostSeen && !ghost.NewBest
+                : topSpeed >= 24f && sawShift && sawBrake && ghost.NewBest && ghost.CheckReload() &&
+                    (!Riding || (sawLean && sawTuck));
+            if (!validTiming || !validRun || maxContacts != (Riding ? 2 : 4))
+            {
+                Fail($"Physics or timing check failed: missed={timing.MissedGates}, contacts={timing.Collisions}, tires={maxContacts}, " +
+                    $"speed={topSpeed:F1}, shifted={sawShift}, braked={sawBrake}, lean={sawLean}, tuck={sawTuck}, saved={ghost.NewBest}, playback={ghostSeen}.");
+                return;
+            }
+            if (!secondRun)
+            {
+                Debug.Log($"COPPER RIDGE {(Riding ? "BIKE" : "CAR")} FIRST TIME {timing.AdjustedTime:F2}");
+                secondRun = true;
+                Restart();
+                haveBefore = false;
+                launched = true;
+            }
+            else
+            {
+                Debug.Log($"COPPER RIDGE {(Riding ? "MOTORCYCLE" : "GROUND")} TIME TRIAL SMOKE PASS: {timing.AdjustedTime:F2}; {maxContacts} loaded tires, acceleration, shifting, braking, saved best and ghost playback.");
+                Time.timeScale = 1f;
+                smoke = false;
+                StartCoroutine(TrialVerification.CheckSoloReturn(ChampionshipKind.Ground));
+            }
+        }
+
+        private static void Fail(string message)
+        {
+            Debug.LogError($"COPPER RIDGE GROUND TIME TRIAL SMOKE FAIL: {message}");
+            Application.Quit(1);
+        }
+
+        internal void Contact(Collision collision)
+        {
+            if (rollCheck != null)
+            {
+                rollCheck.Contact(collision);
+                return;
+            }
+
+            if (bikeCheck != null)
+            {
+                bikeCheck.Contact(collision);
+                return;
+            }
+
+            if (!launched || timing.Finished || collision.relativeVelocity.magnitude < 6f ||
+                Time.fixedTime - impactAt < 1.4f)
+                return;
+
+            bool wasFallen = motorcycle?.Fallen == true;
+            motorcycle?.Hit(collision);
+            if (wasFallen)
+                return;
+            timing.AddCollision();
+            impactAt = Time.fixedTime;
+        }
+
+        private void LateUpdate()
+        {
+            vehicle.DrawWheels(wheels);
+            ghost.Draw(Mathf.Clamp(Time.time - Time.fixedTime, 0f, Time.fixedDeltaTime));
+            ghostSeen |= ghost.Visible;
+            Camera camera = course.Camera;
+            Transform body = vehicle.Body.transform;
+            Vector3 heading = Vector3.ProjectOnPlane(body.forward, Vector3.up).normalized;
+            if (heading.sqrMagnitude < .1f)
+                heading = course.Sample(station).Forward;
+            Vector3 velocity = Vector3.ProjectOnPlane(vehicle.Body.linearVelocity, Vector3.up);
+            if (velocity.sqrMagnitude > 36f && Vector3.Dot(velocity, heading) > 0f)
+                heading = Vector3.Lerp(heading, velocity.normalized, .28f).normalized;
+            Vector3 aim = body.position + Vector3.up * (Riding ? 1.07f : 1.32f);
+            Vector3 desired = aim - heading * (Riding ? 7.15f : 8.9f) + Vector3.up * (Riding ? 2.85f : 3.7f);
+            if (Physics.Linecast(aim, desired, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) &&
+                hit.collider.attachedRigidbody != vehicle.Body)
+                desired = hit.point + hit.normal * .33f;
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+            float blend = snapCamera ? 1f : 1f - Mathf.Exp(-12f * dt);
+            camera.transform.position = Vector3.Lerp(camera.transform.position, desired, blend);
+            Vector3 look = aim + heading * 9f - camera.transform.position;
+            camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
+            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView,
+                DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(67f, 76f, vehicle.Speed / 69f), blend);
+            snapCamera = false;
+        }
+
+        private void OnGUI()
+        {
+            if (timing == null)
+                return;
+            float scale = Mathf.Min(Screen.width / 1024f, Screen.height / 576f);
+            float width = Screen.width / scale;
+            float height = Screen.height / scale;
+            Matrix4x4 previous = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            RaceHud hud = RaceHud.Ground;
+            hud.DrawRaceControl(width, GroundCourse.Name, timing, ghost, null);
+            hud.DrawGround(width, height, vehicle);
+            hud.DrawRaceState(width, height, timing, null, !launched, false, readyText: Riding ? "READY TO RIDE" : "READY TO DRIVE");
+            bool exit = timing.Finished && !DevPanel.BlocksControls && hud.DrawTimeTrialReturn(width, height, timing);
+            GUI.matrix = previous;
+            if (exit)
+                ReturnToHub();
+        }
+
+        private void ReturnToHub()
+        {
+            TitanHub.ReturnFromRace(TitanMode.ModifiedTrial, ChampionshipKind.Ground);
+        }
+
+        bool IRacePauseActions.CanRestart => true;
+        string IRacePauseActions.ResultMessage => ghost?.SaveError;
+        void IRacePauseActions.RestartRace()
+        {
+            Restart();
+            haveBefore = false;
+        }
+        void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
+
+        private static (Transform, Transform[]) CreateBody(Transform root)
+        {
+            var shell = new GameObject("CR-04 body").transform;
+            shell.SetParent(root, false);
+            Material teal = GroundCourse.Material(new Color(.035f, .44f, .39f));
+            Material jade = GroundCourse.Material(new Color(.028f, .24f, .22f));
+            Material ivory = GroundCourse.Material(new Color(.86f, .77f, .55f));
+            Material black = GroundCourse.Material(new Color(.044f, .052f, .056f));
+            Material glass = GroundCourse.Material(new Color(.115f, .24f, .265f));
+            Material chrome = GroundCourse.Material(new Color(.57f, .64f, .60f));
+            Material red = GroundCourse.Material(new Color(.89f, .19f, .08f));
+            Material rubber = GroundCourse.Material(new Color(.057f, .062f, .065f));
+
+            void Panel(string name, Vector3 at, Vector3 size, Material material, float pitch = 0f) =>
+                GroundCourse.Box(shell, name, at, size, Quaternion.Euler(pitch, 0, 0), material);
+            Panel("Floor pan", new Vector3(0, .41f, 0), new Vector3(1.75f, .27f, 4.28f), black);
+            Panel("Body", new Vector3(0, .66f, -.04f), new Vector3(1.87f, .45f, 4.08f), teal);
+            Panel("Nose", new Vector3(0, .65f, 1.67f), new Vector3(1.79f, .23f, 1.22f), teal, 6f);
+            Panel("Nose intake", new Vector3(0, .58f, 2.25f), new Vector3(.8f, .16f, .08f), black);
+            Panel("Rear valance", new Vector3(0, .55f, -2.05f), new Vector3(1.94f, .18f, .26f), black);
+            Panel("Cockpit", new Vector3(0, .99f, -.19f), new Vector3(1.33f, .37f, 1.52f), glass);
+            Panel("Windscreen", new Vector3(0, 1.01f, .55f), new Vector3(1.3f, .09f, .56f), glass, 31f);
+            Panel("Rear glass", new Vector3(0, 1.02f, -1.01f), new Vector3(1.3f, .09f, .64f), glass, -24f);
+            Panel("Roof", new Vector3(0, 1.21f, -.25f), new Vector3(1.4f, .12f, 1.14f), ivory);
+            Panel("Tail stripe", new Vector3(0, .895f, -1.64f), new Vector3(.29f, .032f, .65f), ivory);
+            Panel("Rear spoiler", new Vector3(0, 1.005f, -1.93f), new Vector3(1.8f, .085f, .31f), jade);
+
+            var wheels = new Transform[4];
+            for (int side = 0; side < 2; side++)
+            {
+                float sign = side == 0 ? -1f : 1f;
+                Panel("Sill", new Vector3(.95f * sign, .51f, 0), new Vector3(.1f, .12f, 1.86f), ivory);
+                Panel("Tail lamp", new Vector3(.62f * sign, .76f, -2.095f), new Vector3(.45f, .115f, .07f), red);
+                Panel("Head lamp", new Vector3(.66f * sign, .686f, 2.209f), new Vector3(.35f, .12f, .08f), ivory, 6f);
+                Panel("Quarter panel", new Vector3(.91f * sign, .76f, -1.38f), new Vector3(.27f, .23f, 1.36f), jade);
+                Panel("Front fender", new Vector3(.91f * sign, .735f, 1.38f), new Vector3(.24f, .2f, 1.31f), teal);
+                for (int axle = 0; axle < 2; axle++)
+                {
+                    int index = axle * 2 + side;
+                    var hub = new GameObject("Wheel hub").transform;
+                    hub.SetParent(shell, false);
+                    wheels[index] = hub;
+                    Cylinder(hub, "Tire", Vector3.zero, GroundDriving.Radius, .30f, rubber);
+                    Cylinder(hub, "Alloy", new Vector3(sign * .147f, 0, 0), .233f, .035f, chrome);
+                    Cylinder(hub, "Hub cap", new Vector3(sign * .167f, 0, 0), .095f, .023f, black);
+                    for (int lug = 0; lug < 5; lug++)
+                    {
+                        float angle = lug * 2f * Mathf.PI / 5f;
+                        Vector3 at = new(sign * .17f, .144f * Mathf.Sin(angle), .144f * Mathf.Cos(angle));
+                        Cylinder(hub, "Wheel lug", at, .026f, .022f, black);
+                    }
+                }
+            }
+            return (shell, wheels);
+        }
+
+        private static void Cylinder(Transform parent, string name, Vector3 at, float radius, float width, Material material)
+        {
+            GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            part.name = name;
+            part.transform.SetParent(parent, false);
+            part.transform.SetLocalPositionAndRotation(at, Quaternion.Euler(0f, 0f, 90f));
+            part.transform.localScale = new Vector3(radius * 2f, width * .5f, radius * 2f);
+            part.GetComponent<Renderer>().sharedMaterial = material;
+            Collider collider = part.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+        }
+    }
+
+    internal sealed class GroundContact : MonoBehaviour
+    {
+        internal System.Action<Collision> Report;
+        private void OnCollisionEnter(Collision collision) => Report?.Invoke(collision);
+    }
+}
