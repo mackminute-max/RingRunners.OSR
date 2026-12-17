@@ -9,7 +9,6 @@ namespace BurnWindow
         internal const string KestrelName = "Kestrel Transfer Loop";
         internal const string SwitchyardName = "Switchyard Cut";
         internal const string Chassis = "VAN RIJN VR-80 SKIMMER";
-        internal const int ChampionshipRounds = 5;
         internal static readonly (string Scene, string Record, string Description)[] Tracks =
         {
             (TrialCourses.Breakwater, TrialCourses.BreakwaterRecord, "Banked causeway, rising crest and tight pier hairpin."),

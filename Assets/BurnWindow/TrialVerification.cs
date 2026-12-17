@@ -14,7 +14,7 @@ namespace BurnWindow
         private static string folder;
         private static bool started;
         private static bool returningFromSolo;
-        private static Gamepad antigravityChampionshipPad;
+        private static Gamepad stockChampionshipPad;
         private bool orbitalFeedbackFailed;
 
         internal static string Folder
@@ -30,7 +30,7 @@ namespace BurnWindow
                 else if (Has("-blackshore-smoke") || Has("-red-meridian-smoke") || Has("-trial-menu-smoke") ||
                          Has("-blackshore-arcade-smoke") || Has("-red-meridian-arcade-smoke") || TitanVerification.Active ||
                          Has("-titan-modified-smoke") || Has("-orbital-championship-smoke") || CombinedVerification.Active ||
-                         TitanVerification.AntigravityActive ||
+                         TitanVerification.AntigravityActive || GroundChampionshipSmoke ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") || HoverSmoke || GroundSmoke || GroundArcadeSmoke || CitySmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
@@ -57,6 +57,7 @@ namespace BurnWindow
         internal static bool MotorcycleSmoke => Has("-copper-ridge-bike-smoke") || MotorcycleDynamicsSmoke;
         internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke");
+        internal static bool GroundChampionshipSmoke => Has("-ground-championship-smoke");
 
         internal static IEnumerator StartGroundRace(TitanHub hub)
         {
@@ -127,48 +128,98 @@ namespace BurnWindow
                 Fail($"The Racing Hub did not launch {scene}.");
         }
 
-        internal static IEnumerator StartHoverChampionship()
+        internal static IEnumerator StartStockChampionship(ChampionshipKind kind)
         {
             yield return null;
-            bool firstVisit = antigravityChampionshipPad == null;
+            bool ground = kind == ChampionshipKind.Ground;
+            string label = ground ? "Ground" : "Anti-Grav";
+            void FailChampionship(string message)
+            {
+                if (ground)
+                    TitanVerification.FailGround(message);
+                else
+                    TitanVerification.FailAntigravity(message);
+            }
+
+            bool firstVisit = stockChampionshipPad == null;
             if (firstVisit)
             {
-                antigravityChampionshipPad = InputSystem.AddDevice<Gamepad>();
-                antigravityChampionshipPad.MakeCurrent();
-                yield return PressButton(antigravityChampionshipPad, GamepadButton.DpadRight);
+                stockChampionshipPad = InputSystem.AddDevice<Gamepad>();
+                stockChampionshipPad.MakeCurrent();
+                yield return PressButton(stockChampionshipPad, GamepadButton.DpadRight, ground ? 2 : 1);
             }
             else
             {
                 // Loading the race can destroy the menu coroutine before it releases South.
-                antigravityChampionshipPad.MakeCurrent();
-                InputSystem.QueueStateEvent(antigravityChampionshipPad, new GamepadState());
+                stockChampionshipPad.MakeCurrent();
+                InputSystem.QueueStateEvent(stockChampionshipPad, new GamepadState());
                 yield return null;
                 yield return null;
             }
 
-            if (TitanHub.Tab != TitanMode.Championship || TitanHub.Kind != ChampionshipKind.Antigravity)
+            if (TitanHub.Tab != TitanMode.Championship || TitanHub.Kind != kind)
             {
-                TitanVerification.FailAntigravity("The hub did not open the Anti-Grav championship.");
+                FailChampionship($"The hub did not open the {label} championship.");
                 yield break;
             }
-            TitanSeason season = new TitanSeasonStore(ChampionshipKind.Antigravity).Read();
-            if (!season.HasSchedule || (firstVisit && season.round != 0))
+            var store = new TitanSeasonStore(kind);
+            TitanSeason season = store.Read();
+            if (!season.HasSchedule || (firstVisit && season.round != 0) ||
+                (ground && season.seasonLength != SeasonLengths.Short))
             {
-                TitanVerification.FailAntigravity("The smoke run needs a fresh Anti-Grav schedule.");
+                FailChampionship($"The smoke run needs a fresh {label} schedule.");
                 yield break;
             }
             if (season.round == season.results.Length)
             {
-                Debug.Log("ANTIGRAV CHAMPIONSHIP SMOKE PASS");
+                Debug.Log(ground ? "GROUND CHAMPIONSHIP SMOKE PASS" : "ANTIGRAV CHAMPIONSHIP SMOKE PASS");
                 Application.Quit(0);
                 yield break;
             }
 
-            string scene = HoverCourse.Tracks[season.schedule[season.round]].Scene;
-            yield return PressButton(antigravityChampionshipPad, GamepadButton.South);
+            if (ground && firstVisit)
+            {
+                yield return PressButton(stockChampionshipPad, GamepadButton.DpadDown, 3);
+                foreach (int length in new[] { SeasonLengths.Sprint, SeasonLengths.Standard, SeasonLengths.Short })
+                {
+                    yield return PressButton(stockChampionshipPad, GamepadButton.South);
+                    season = store.Read();
+                    if (season.seasonLength != length || season.results.Length != length ||
+                        season.schedule?.Length != length || season.FinalRound != length - 1)
+                    {
+                        FailChampionship($"The hub did not save a {length}-round season and schedule.");
+                        yield break;
+                    }
+                }
+                yield return PressButton(stockChampionshipPad, GamepadButton.DpadUp, 3);
+            }
+
+            if (ground && season.round == 1)
+            {
+                int offerIndex = Array.FindIndex(season.RoundOffers, offer => offer.FinishReputation > 0);
+                if (offerIndex < 0)
+                {
+                    FailChampionship("The between-race manufacturer offer was missing.");
+                    yield break;
+                }
+                yield return PressButton(stockChampionshipPad, GamepadButton.DpadDown);
+                yield return PressButton(stockChampionshipPad, GamepadButton.South);
+                yield return PressButton(stockChampionshipPad, GamepadButton.DpadDown, offerIndex + 1);
+                yield return PressButton(stockChampionshipPad, GamepadButton.South);
+                if (store.Read().AcceptedOffer?.Id != season.RoundOffers[offerIndex].Id)
+                {
+                    FailChampionship("The hub did not save the selected between-race offer.");
+                    yield break;
+                }
+                yield return PressButton(stockChampionshipPad, GamepadButton.South);
+            }
+
+            int route = season.schedule[season.round];
+            string scene = ground ? GroundSeasonEvent.Courses[route].Scene : HoverCourse.Tracks[route].Scene;
+            yield return PressButton(stockChampionshipPad, GamepadButton.South);
             yield return WaitForScene(scene);
             if (SceneManager.GetActiveScene().name != scene)
-                TitanVerification.FailAntigravity($"The hub did not launch round {season.round + 1} at {scene}. " +
+                FailChampionship($"The hub did not launch round {season.round + 1} at {scene}. " +
                     $"Active scene was {SceneManager.GetActiveScene().name}.");
         }
 

@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using UnityEngine;
 
 namespace BurnWindow
@@ -12,6 +14,9 @@ namespace BurnWindow
         private TimedGates timing;
         private ArcadeRace arcade;
         private GroundRival[] rivals;
+        private GroundSeasonEvent seasonEvent;
+        private bool retrySettlement;
+        private string settlementError;
         private TrialGhost ghost;
         private Transform[] wheels;
         private GroundInput input;
@@ -19,6 +24,7 @@ namespace BurnWindow
         private bool launched, snapCamera;
         private bool smoke, secondRun, ghostSeen;
         private bool arcadeSmoke;
+        private bool championshipSmoke;
         private float smokeTime, topSpeed, lastSmokeLog;
         private int maxContacts;
         private bool sawBrake, sawShift, sawLean, sawTuck;
@@ -33,7 +39,9 @@ namespace BurnWindow
             Time.fixedDeltaTime = .01f;
             course = new GroundCourse(transform);
             timing = new TimedGates(course.Gates, allowLapSkip: false);
-            bool useBike = TitanHub.GroundMotorcycle;
+            seasonEvent = GroundSeasonEvent.Pending;
+            GroundSeasonEvent.Pending = null;
+            bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Transform shell;
             (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact,
                 CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
@@ -42,16 +50,17 @@ namespace BurnWindow
             vehicle.DrawWheels(wheels);
             if (RaceLaunch.TakeArcadeDifficulty() is ArcadeDifficulty difficulty && !useBike)
             {
-                int[] ids = ArcadeRace.DefaultRivals;
+                int[] ids = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
                 rivals = new GroundRival[ids.Length];
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty);
                 arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
-                    gridOffset: GridOffset, simulateContacts: false)
+                    gridOffset: GridOffset, simulateContacts: false);
+                if (seasonEvent == null)
                 {
-                    CareerDiscipline = Discipline.Ground,
-                    CareerEvent = RaceEvent.Find(Discipline.Ground, 0)
-                };
+                    arcade.CareerDiscipline = Discipline.Ground;
+                    arcade.CareerEvent = RaceEvent.Find(Discipline.Ground, 0);
+                }
             }
             else
             {
@@ -61,9 +70,15 @@ namespace BurnWindow
             }
             smoke = TrialVerification.GroundSmoke;
             arcadeSmoke = TrialVerification.GroundArcadeSmoke;
+            championshipSmoke = TrialVerification.GroundChampionshipSmoke;
             Restart();
-            if (arcadeSmoke)
+            if (arcadeSmoke || championshipSmoke)
             {
+                if (championshipSmoke && (seasonEvent == null || arcade == null || Riding))
+                {
+                    TitanVerification.FailGround("The hub did not start a car championship race.");
+                    return;
+                }
                 if (arcade == null)
                 {
                     FailArcade("The hub did not start a car Arcade race.");
@@ -172,7 +187,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (smoke || arcadeSmoke || DevPanel.BlocksControls)
+            if (smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
 
             var pad = TrialInput.Pad;
@@ -311,14 +326,23 @@ namespace BurnWindow
                         Reposition(RejoinStation(course, station, timing.Next));
                         before = position = vehicle.Body.position;
                     }
-                    if (arcadeSmoke)
+                    if (arcadeSmoke || championshipSmoke)
                         input = Guide(course, vehicle, station, false, 49f, GridLane);
                 }
                 arcade.Step(new RaceMotion(haveBefore ? before : position, position,
                     crashed: rejoin, routeProgress: station, rejoining: rejoin), dt);
                 course.SetGate(arcade.Player.Retired ? -1 : timing.ActiveGateIndex);
-                if (arcadeSmoke && arcade.Over)
-                    VerifyArcadeFinish();
+                if (arcade.Over)
+                {
+                    if (seasonEvent != null)
+                    {
+                        bool settled = SettleRound();
+                        if (championshipSmoke && TitanVerification.VerifyGroundRound(seasonEvent, arcade, settled))
+                            ReturnToHub();
+                    }
+                    else if (arcadeSmoke)
+                        VerifyArcadeFinish();
+                }
             }
 
             before = position;
@@ -505,19 +529,46 @@ namespace BurnWindow
             hud.DrawRaceControl(width, GroundCourse.Name, timing, ghost, arcade);
             hud.DrawGround(width, height, vehicle);
             hud.DrawRaceState(width, height, timing, arcade, !launched, false, readyText: Riding ? "READY TO RIDE" : "READY TO DRIVE");
-            bool exit = ResultsReady && !DevPanel.BlocksControls && hud.DrawTimeTrialReturn(width, height, timing);
+            bool exit = ResultsReady && !DevPanel.BlocksControls && hud.DrawTimeTrialReturn(width, height, timing, settlementError);
             GUI.matrix = previous;
             if (exit)
                 ReturnToHub();
         }
 
-        private void ReturnToHub()
+        private bool SettleRound()
         {
-            TitanHub.ReturnFromRace(TitanMode.ModifiedTrial, ChampionshipKind.Ground);
+            try
+            {
+                bool settled = seasonEvent.Settle(TitanResult.FromRace(seasonEvent.Route, arcade));
+                retrySettlement = false;
+                settlementError = settled ? null : "Entry already settled or changed.";
+                return settled;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                retrySettlement = true;
+                settlementError = "Results could not be saved. Select Return to Hub to retry.";
+                Debug.LogWarning(error.Message);
+                return false;
+            }
         }
 
-        bool IRacePauseActions.CanRestart => true;
-        string IRacePauseActions.ResultMessage => ghost?.SaveError;
+        private void ReturnToHub()
+        {
+            if (retrySettlement)
+            {
+                SettleRound();
+                if (retrySettlement)
+                    return;
+            }
+            if (championshipSmoke)
+                Time.timeScale = 1f;
+            TitanHub.ReturnFromRace(seasonEvent != null ? TitanMode.Championship : TitanMode.ModifiedTrial,
+                ChampionshipKind.Ground);
+        }
+
+        bool IRacePauseActions.CanRestart => seasonEvent == null || !ResultsReady;
+        string IRacePauseActions.ResultMessage => settlementError ?? ghost?.SaveError;
         void IRacePauseActions.RestartRace() => Restart();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 

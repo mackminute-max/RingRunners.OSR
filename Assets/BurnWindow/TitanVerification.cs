@@ -25,18 +25,8 @@ namespace BurnWindow
                 SceneManager.GetActiveScene().name != HoverCourse.Tracks[entry.Route].Scene)
                 return FailAntigravity($"Round {entry.Round + 1} did not finish or settle correctly.");
 
-            int[] points = { 10, 7, 5, 3 };
-            var standings = TitanResult.Standings(season.results, rivalIds: season.Lineup);
-            foreach (var standing in standings)
-            {
-                int expected = season.results.Take(season.round).Sum(round =>
-                {
-                    int place = Array.FindIndex(round.order, pilot => pilot.id == standing.Pilot && pilot.finished);
-                    return place >= 0 ? points[place] : 0;
-                });
-                if (standing.Points != expected)
-                    return FailAntigravity($"Points did not match race results for {ArcadeRace.Names[standing.Pilot]}.");
-            }
+            if (!VerifySeasonPoints(season))
+                return FailAntigravity("Points did not match race results.");
 
             (int credits, int xp) = season.Closed ? SeasonRewards.ForPlace(season.Place(), season.WonTitle) : (0, 0);
             CareerProfile career = CareerProfile.Load();
@@ -55,6 +45,63 @@ namespace BurnWindow
             Debug.LogError("ANTIGRAV CHAMPIONSHIP SMOKE FAILED: " + message);
             Application.Quit(1);
             return false;
+        }
+
+        internal static bool VerifyGroundRound(GroundSeasonEvent entry, ArcadeRace race, bool settled)
+        {
+            const ChampionshipKind kind = ChampionshipKind.Ground;
+            TitanSeason season = new TitanSeasonStore(kind).Read();
+            TitanResult result = season.results[entry.Round];
+            if (!settled || race.Standings.Any(racer => !racer.Timing.Finished || racer.Retired || racer.Timing.SkippedGates != 0) ||
+                season.round != entry.Round + 1 || season.committed || result?.route != entry.Route ||
+                !result.MatchesField(ArcadeRace.DefaultRivals) ||
+                !season.schedule.SequenceEqual(ChampionshipSchedule.Draw(kind, seasonId: entry.Season, rounds: season.seasonLength)) ||
+                entry.Settle(result) || season.SelectLength(SeasonLengths.Standard) ||
+                SceneManager.GetActiveScene().name != GroundSeasonEvent.Courses[entry.Route].Scene)
+                return FailGround($"Round {entry.Round + 1} did not finish or settle correctly.");
+
+            int offerReputation = season.round > 1
+                ? SeasonOffers.Draw(entry.Season, 1, kind).Single(offer => offer.FinishReputation > 0).FinishReputation : 0;
+            if (season.AcceptedOffer != null || season.reputation != season.round * 2 + offerReputation + (season.WonTitle ? 3 : 0))
+                return FailGround("The between-race offer did not settle correctly.");
+            if (!VerifySeasonPoints(season))
+                return FailGround("Points did not match race results.");
+
+            (int credits, int xp) = season.Closed ? SeasonRewards.ForPlace(season.Place(), season.WonTitle) : (0, 0);
+            CareerProfile career = CareerProfile.Load();
+            if (season.payoutCredits != credits || season.payoutXp != xp ||
+                career.credits != credits || career.careerXp != xp || career.races != 0 ||
+                career.disciplineXp[(int)Discipline.Ground] != xp || career.disciplineXp.Sum() != xp ||
+                career.SeasonTitles(kind) != (season.WonTitle ? 1 : 0) ||
+                !File.Exists(Path.Combine(TrialVerification.Folder, GroundSeasonEvent.SaveFile)))
+                return FailGround("The Ground season save or career payout was incorrect.");
+
+            Debug.Log($"GROUND ROUND {season.round}: P{result.Place + 1}, {result.Player.time:F2}s.");
+            return true;
+        }
+
+        internal static bool FailGround(string message)
+        {
+            Debug.LogError("GROUND CHAMPIONSHIP SMOKE FAILED: " + message);
+            Application.Quit(1);
+            return false;
+        }
+
+        private static bool VerifySeasonPoints(TitanSeason season)
+        {
+            int[] points = { 10, 7, 5, 3 };
+            var standings = TitanResult.Standings(season.results, rivalIds: season.Lineup);
+            foreach (var standing in standings)
+            {
+                int expected = season.results.Take(season.round).Sum(round =>
+                {
+                    int place = Array.FindIndex(round.order, pilot => pilot.id == standing.Pilot && pilot.finished);
+                    return place >= 0 ? points[place] : 0;
+                });
+                if (standing.Points != expected)
+                    return false;
+            }
+            return true;
         }
 
         internal static void Begin()
@@ -305,9 +352,10 @@ namespace BurnWindow
         {
             const int seed = 25;
             foreach (ChampionshipKind kind in Enum.GetValues(typeof(ChampionshipKind)))
+            foreach (int length in new[] { SeasonLengths.Short, SeasonLengths.Sprint, SeasonLengths.Standard })
             {
-                int[] rounds = ChampionshipSchedule.Draw(kind, new System.Random(seed));
-                if (rounds.Length != ChampionshipSchedule.RoundCount(kind))
+                int[] rounds = ChampionshipSchedule.Draw(kind, new System.Random(seed), rounds: length);
+                if (rounds.Length != length)
                     return false;
 
                 for (int round = 0; round < rounds.Length; round++)
@@ -316,9 +364,9 @@ namespace BurnWindow
                         return false;
                 }
 
-                if (kind == ChampionshipKind.Antigravity)
+                if (TitanSeason.UsesStockRules(kind))
                 {
-                    if (!rounds.SequenceEqual(ChampionshipSchedule.Draw(kind, seasonId: seed)))
+                    if (!rounds.SequenceEqual(ChampionshipSchedule.Draw(kind, seasonId: seed, rounds: length)))
                         return false;
                     continue;
                 }
@@ -327,7 +375,9 @@ namespace BurnWindow
                 {
                     int[] routes = rounds.Where((route, round) => ChampionshipSchedule.OrbitalLeg(kind, round) == orbital).ToArray();
                     int circuits = routes.Count(route => orbital ? OrbitalSeasonCourses.ForRoute(route).Laps > 1 : TitanRoutes.All[route].Laps > 1);
-                    if (routes.Length > 0 && (routes.Distinct().Count() != routes.Length || circuits == 0 || circuits == routes.Length))
+                    int available = orbital ? OrbitalSeasonCourses.All.Length + 1 : TitanRoutes.All.Length;
+                    if (routes.Length > 0 && (routes.Distinct().Count() != Math.Min(routes.Length, available) ||
+                        circuits == 0 || circuits == routes.Length))
                         return false;
                 }
             }
@@ -353,11 +403,12 @@ namespace BurnWindow
                 prior.version = version;
                 prior.rivalIds = version >= 3 ? new[] { 1, 2, 3 } : null;
                 prior.route = version == 1 ? 3 : 2;
-                File.WriteAllText(path, JsonUtility.ToJson(prior));
+                prior.schedule = version >= 4 ? ChampionshipSchedule.Legacy(ChampionshipKind.Titan) : null;
+                File.WriteAllText(path, JsonUtility.ToJson(prior).Replace($"\"seasonLength\":{SeasonLengths.Short},", ""));
                 TitanSeason updated = store.Read();
                 if (updated.version != TitanSeason.CurrentVersion || !updated.HasLineup ||
                     !updated.Lineup.SequenceEqual(ArcadeRace.DefaultRivals) || !updated.committed ||
-                    updated.round != 1 || updated.route != 2 || updated.credits != 410 ||
+                    updated.seasonLength != SeasonLengths.Short || updated.round != 1 || updated.route != 2 || updated.credits != 410 ||
                     updated.wear != 17 || updated.results[0].basePurse != 110)
                     return false;
             }

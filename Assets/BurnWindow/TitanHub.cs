@@ -31,7 +31,8 @@ namespace BurnWindow
         private static readonly (ChampionshipKind Kind, string Label)[] Championships =
         {
             (ChampionshipKind.Titan, "Atmospheric"), (ChampionshipKind.Antigravity, "Anti-Grav"),
-            (ChampionshipKind.Orbital, "Orbital"), (ChampionshipKind.Combined, "Combined circuit")
+            (ChampionshipKind.Ground, "Ground"), (ChampionshipKind.Orbital, "Orbital"),
+            (ChampionshipKind.Combined, "Combined")
         };
         private static readonly (ChampionshipKind Kind, string Label)[] TimeTrials =
         {
@@ -117,7 +118,7 @@ namespace BurnWindow
             bool available = kind switch
             {
                 ChampionshipKind.Combined => mode == TitanMode.Championship,
-                ChampionshipKind.Ground => mode == TitanMode.ModifiedTrial,
+                ChampionshipKind.Ground => mode is TitanMode.Championship or TitanMode.ModifiedTrial,
                 _ => true
             };
             Kind = available ? kind : ChampionshipKind.Titan;
@@ -296,13 +297,17 @@ namespace BurnWindow
                 BuildGarageActions();
                 return;
             }
-            if (Ground)
+            if (Ground && Tab != TitanMode.Championship)
                 BuildGroundActions();
             else if (Antigravity && Tab != TitanMode.Championship)
                 BuildHoverActions();
             else switch (Tab)
             {
-                case TitanMode.Championship: BuildSeasonActions(); break;
+                case TitanMode.Championship:
+                    BuildSeasonActions();
+                    if (!reviewingSeasonOffers && season?.CanSelectLength == true)
+                        Add($"Season length   /   {SeasonLengthLabel}", CycleSeasonLength);
+                    break;
                 case TitanMode.ModifiedTrial: BuildTrialActions(); break;
                 case TitanMode.Cup: BuildCupActions(); break;
             }
@@ -430,6 +435,17 @@ namespace BurnWindow
 
         private int RouteForRound(int round) => season.schedule[round];
 
+        private string SeasonLengthLabel => $"{SeasonLengths.Label(season.seasonLength)}   /   {season.seasonLength} rounds";
+
+        private void CycleSeasonLength()
+        {
+            int expectedId = season.id;
+            int expectedLength = season.seasonLength;
+            Change(save => save.id == expectedId && save.seasonLength == expectedLength &&
+                save.SelectLength(SeasonLengths.Next(expectedLength)));
+            branch = false;
+        }
+
         private void BuildSeasonActions()
         {
             if (season == null)
@@ -476,7 +492,7 @@ namespace BurnWindow
                     return true;
                 }));
 
-            if (Antigravity)
+            if (TitanSeason.UsesStockRules(Kind))
             {
                 AddSeasonOffersAction();
                 return;
@@ -585,10 +601,12 @@ namespace BurnWindow
             {
                 int expectedRound = season.round;
                 int expectedSeason = season.id;
+                int expectedLength = season.seasonLength;
                 int route = RouteForRound(expectedRound);
                 Change(save =>
                 {
-                    if (save.id != expectedSeason || save.round != expectedRound || save.committed || save.Closed)
+                    if (save.id != expectedSeason || save.round != expectedRound || save.committed || save.Closed ||
+                        save.seasonLength != expectedLength || !save.HasSchedule || save.schedule[expectedRound] != route)
                         return false;
                     save.route = route;
                     save.branch = branch;
@@ -601,6 +619,11 @@ namespace BurnWindow
             if (Antigravity)
             {
                 new HoverSeasonEvent(season).Launch(ArcadeDifficulty.Normal);
+                return;
+            }
+            if (Ground)
+            {
+                new GroundSeasonEvent(season).Launch(ArcadeDifficulty.Normal);
                 return;
             }
 
@@ -898,7 +921,7 @@ namespace BurnWindow
                 Line(x + 16, y + 269, "Left / Right to adjust", 14);
                 DrawCompetitor(x + 518, y + 141);
             }
-            else if (Ground) DrawGroundEvent(x + 518, y + 141);
+            else if (Ground && Tab != TitanMode.Championship) DrawGroundEvent(x + 518, y + 141);
             else if (Antigravity && Tab != TitanMode.Championship) DrawHoverEvent(x + 518, y + 141);
             else if (Tab == TitanMode.Championship)
             {
@@ -921,8 +944,8 @@ namespace BurnWindow
             Line(x, y + 175, $"Ground   /   Level {profile.DisciplineLevel(Discipline.Ground)}");
             Line(x, y + 225, "SEASON TITLES", 14, RetroConsole.Amber);
             Line(x, y + 250, $"Titan {profile.SeasonTitles(ChampionshipKind.Titan)}   /   " +
-                $"Orbital {profile.SeasonTitles(ChampionshipKind.Orbital)}   /   Combined {profile.SeasonTitles(ChampionshipKind.Combined)}   /   " +
-                $"Anti-Grav {profile.SeasonTitles(ChampionshipKind.Antigravity)}");
+                $"Orbital {profile.SeasonTitles(ChampionshipKind.Orbital)}   /   Combined {profile.SeasonTitles(ChampionshipKind.Combined)}");
+            Line(x, y + 275, $"Anti-Grav {profile.SeasonTitles(ChampionshipKind.Antigravity)}   /   Ground {profile.SeasonTitles(ChampionshipKind.Ground)}");
         }
 
         private string SponsorName(int sponsor) => Combined ? (sponsor == 0 ? "Interworld Survey" : "RingRunners Relay") :
@@ -953,11 +976,12 @@ namespace BurnWindow
             bool closed = season.Closed;
             string header = closed ? season.round < season.results.Length ? "FINAL CUT MISSED" :
                 season.WonTitle ? "CHAMPION" : "SEASON COMPLETE" : season.IsFinal ?
-                "CHAMPIONSHIP FINAL" : Antigravity ? $"ROUND {season.round + 1} OF {season.results.Length}" :
-                $"QUALIFIER {season.round + 1} OF {season.FinalRound}";
+                "CHAMPIONSHIP FINAL" : season.HasQualifyingCut ? $"QUALIFIER {season.round + 1} OF {season.FinalRound}" :
+                $"ROUND {season.round + 1} OF {season.results.Length}";
             Title(new Rect(x, y, 472, 26), header, 23, RetroConsole.Amber);
             Line(x, y + 33, $"{season.credits} credits   /   {season.reputation} rep   /   {season.titles} titles");
             Line(x, y + 58, Antigravity ? HoverCourse.Chassis + "  /  STOCK" :
+                Ground ? GroundCourse.Car + "  /  STOCK RWD" :
                 Combined ? $"Wear   TITAN {season.wear}%   /   ORBITAL {season.orbitalWear}%" :
                 $"Craft wear   {season.wear}%");
             if (!closed)
@@ -970,6 +994,12 @@ namespace BurnWindow
                     RaceEvent race = RaceEvent.Find(Discipline.AntiGrav, index);
                     track = race.Laps > 1 ? $"{race.Name}   /   {race.Laps} laps" : $"{race.Name}   /   Point to point";
                     info = HoverCourse.Tracks[index].Description;
+                }
+                else if (Ground)
+                {
+                    RaceEvent race = RaceEvent.Find(Discipline.Ground, GroundSeasonEvent.Courses[index].CourseIndex);
+                    track = race.Laps > 1 ? $"{race.Name}   /   {race.Laps} laps" : $"{race.Name}   /   Point to point";
+                    info = EventLocation(race);
                 }
                 else if (OrbitalLeg)
                 {
@@ -991,22 +1021,25 @@ namespace BurnWindow
             {
                 if (season.payoutCredits > 0)
                     Line(x, y + 90, $"SEASON PAYOUT  +{season.payoutCredits:N0} CR  +{season.payoutXp:N0} XP", 17, RetroConsole.Amber);
-                if (!Antigravity)
+                if (!TitanSeason.UsesStockRules(Kind))
+                {
                     Line(x, y + 118, "Workshop licenses carry into your next entry.");
-                if (!Antigravity && season.freeServices > 0)
-                    Line(x, y + 143, $"Free full services available   /   {season.freeServices}", 14);
+                    if (season.freeServices > 0)
+                        Line(x, y + 143, $"Free full services available   /   {season.freeServices}", 14);
+                }
             }
             Line(x, y + 173, season.HasQualifyingCut ? "STANDINGS   /   TOP THREE ADVANCE" : "STANDINGS", 14, RetroConsole.Amber);
             if (season.HasLineup)
                 DrawStandings(x, y + 197, season.results, season.Lineup);
             else
-                Line(x, y + 197, Antigravity ? string.Join("   /   ", Array.ConvertAll(season.Lineup, id => ArcadeRace.Names[id])) :
+                Line(x, y + 197, TitanSeason.UsesStockRules(Kind) ? string.Join("   /   ", Array.ConvertAll(season.Lineup, id => ArcadeRace.Names[id])) :
                     "Rivals are drawn when you enter round 1.");
             if (season.round > 0)
             {
                 TitanResult result = season.results[season.round - 1];
                 Line(x, y + 293, $"{(result.Player.finished ? "Last race  P" + (result.Place + 1) : "Last race  DNF")}   /   Purse {result.basePurse}   Sponsor {result.sponsorPurse}", 14);
             }
+            Line(x, y + 319, SeasonLengthLabel, 14);
         }
 
         private void DrawTrial(float x, float y)

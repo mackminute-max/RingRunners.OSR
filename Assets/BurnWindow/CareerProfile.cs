@@ -16,7 +16,7 @@ namespace BurnWindow
         private const int MaxLevel = 50;
         private const int MaxNumber = 99;
         private const int DisciplineCount = 4;
-        private const int SeasonKindCount = (int)ChampionshipKind.Antigravity + 1;
+        private const int SeasonKindCount = (int)ChampionshipKind.Ground + 1;
 
         private static readonly string[] PresetNames =
         {
@@ -170,6 +170,8 @@ namespace BurnWindow
             profile.careerXp += season.payoutXp;
             if (kind == ChampionshipKind.Antigravity)
                 profile.disciplineXp[(int)Discipline.AntiGrav] += season.payoutXp;
+            else if (kind == ChampionshipKind.Ground)
+                profile.disciplineXp[(int)Discipline.Ground] += season.payoutXp;
             else
             {
                 int atmosphericXp = kind == ChampionshipKind.Titan ? season.payoutXp :

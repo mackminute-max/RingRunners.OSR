@@ -22,7 +22,10 @@ namespace BurnWindow
                     if (entry.Closed)
                         return false;
                     if (!entry.HasSchedule)
+                    {
+                        entry.SelectLength(SeasonLengths.Sprint);
                         entry.schedule = ChampionshipSchedule.Legacy(ChampionshipKind.Combined);
+                    }
                     if (!entry.HasLineup)
                         entry.rivalIds = ArcadeRace.DrawRivals(new System.Random(7));
                     entry.route = CombinedCircuit.Route(entry.round);
@@ -52,7 +55,7 @@ namespace BurnWindow
             TitanSeason season = store.Read();
             bool orbit = CombinedCircuit.IsOrbital(round);
             if (!settled || !race.Player.Timing.Finished || season.round != round + 1 || season.committed ||
-                (season.Closed && season.round != CombinedCircuit.RoundCount) ||
+                season.seasonLength != SeasonLengths.Sprint || (season.Closed && season.round != SeasonLengths.Sprint) ||
                 (orbit ? priorTitanWear != season.wear : priorOrbitalWear != season.orbitalWear))
             {
                 Fail($"Round {round + 1}: wrong settlement, wrong wear ledger or player did not finish.");
