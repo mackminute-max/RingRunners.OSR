@@ -235,6 +235,7 @@ namespace BurnWindow
             Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
+            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade), !GroundMotorcycle);
             string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
@@ -242,7 +243,7 @@ namespace BurnWindow
         private void DrawGroundEvent(float x, float y)
         {
             Title(new Rect(x, y, 472, 27), GroundCourse.Name, 23, RetroConsole.Amber);
-            Line(x, y + 38, "SOLO  /  POINT TO POINT", 17);
+            Line(x, y + 38, GroundMotorcycle ? "SOLO  /  POINT TO POINT" : "SOLO OR ARCADE  /  POINT TO POINT", 17);
             Line(x, y + 72, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
                 GroundCourse.Car + "  /  STOCK RWD");
             Line(x, y + 109, "Uphill sweepers, a blind crest and downhill braking.");
