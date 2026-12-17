@@ -1,0 +1,669 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using static BurnWindow.TrialHud;
+
+namespace BurnWindow
+{
+    internal sealed class TitanHub : MonoBehaviour
+    {
+        internal static TitanMode Tab { get; private set; }
+        internal static ChampionshipKind Kind { get; private set; }
+        private static int titanTrial;
+        private static int orbitalTrial = -1;
+        private static int hoverTrack;
+        internal static bool GroundMotorcycle { get; private set; }
+        private static readonly (string Scene, string Record, string Name, string Description, bool Sprint)[] HoverTracks =
+        {
+            (TrialCourses.Breakwater, TrialCourses.BreakwaterRecord, HoverCourse.BreakwaterName, "Banked causeway, rising crest and tight pier hairpin.", false),
+            (TrialCourses.Kestrel, TrialCourses.KestrelRecord, HoverCourse.KestrelName, "Banked S, transfer jump and downhill compression.", false),
+            (TrialCourses.Switchyard, TrialCourses.SwitchyardRecord, HoverCourse.SwitchyardName, "Tight service cut or wide bypass. Merge before the finish.", true)
+        };
+        private static bool titanModified;
+        private static bool orbitalModified;
+        private static bool wing = true;
+        private static bool controller = true;
+        private static bool tug = true;
+        private static bool verniers = true;
+
+        private readonly List<(string Label, bool Enabled, Action Select)> actions = new();
+        private TitanSeasonStore store;
+        private TitanSeason season;
+        private int row;
+        private bool branch;
+        private string message;
+        private TrialRecord modifiedBest;
+        private PreRaceLineup lineup;
+        private CraftPortraits portraits;
+        internal bool LineupOpen => lineup != null;
+
+        private bool Combined => Kind == ChampionshipKind.Combined;
+        private bool Ground => Kind == ChampionshipKind.Ground;
+        private bool Antigravity => Kind == ChampionshipKind.Antigravity;
+        private bool Orbital => Kind == ChampionshipKind.Orbital;
+        private bool OrbitalLeg => Orbital || (Combined && season != null && CombinedCircuit.IsOrbital(season.round));
+        private bool MixedOrbital => Combined && OrbitalLeg;
+        private TitanCup Cup => Orbital ? OrbitalSeasonEvent.Cup : TitanEvent.Cup;
+        private bool Modified => Orbital ? orbitalModified : titanModified;
+        private string Chassis => OrbitalLeg ? OrbitalBuild.Chassis : season.Build.Chassis;
+        private OrbitalRaceBuild OrbitalBuild => new(MixedOrbital ? season.orbitalTug : season.wing,
+            MixedOrbital ? season.verniersFitted : season.controllerFitted, season.Wear(MixedOrbital));
+
+        internal static void ResetSelection()
+        {
+            Tab = TitanMode.Championship;
+            Kind = ChampionshipKind.Titan;
+            titanTrial = 0;
+            orbitalTrial = -1;
+            hoverTrack = 0;
+            GroundMotorcycle = false;
+            titanModified = orbitalModified = false;
+            wing = controller = tug = verniers = true;
+        }
+
+        internal void Open()
+        {
+            SelectPage(Tab, Kind);
+        }
+
+        internal static void ReturnFromRace(TitanMode mode, ChampionshipKind kind = ChampionshipKind.Titan)
+        {
+            Tab = mode == TitanMode.OpenRace ? TitanMode.Cup : mode;
+            Kind = kind;
+            TrialInput.OpenMenu();
+        }
+
+        internal static void ReturnFromOrbital(TitanMode mode, bool combined) =>
+            ReturnFromRace(mode, combined ? ChampionshipKind.Combined : ChampionshipKind.Orbital);
+
+        internal void SelectPage(TitanMode mode, ChampionshipKind kind)
+        {
+            Tab = mode;
+            bool available = kind switch
+            {
+                ChampionshipKind.Combined => mode == TitanMode.Championship,
+                ChampionshipKind.Antigravity => mode != TitanMode.Championship,
+                ChampionshipKind.Ground => mode == TitanMode.ModifiedTrial,
+                _ => true
+            };
+            Kind = available ? kind : ChampionshipKind.Titan;
+            store = new TitanSeasonStore(orbital: Orbital, combined: Combined);
+            row = 0;
+            branch = false;
+            message = null;
+            if (Tab == TitanMode.Championship)
+                Reload();
+            RebuildActions();
+        }
+
+        private void Reload()
+        {
+            try
+            {
+                season = store.Read();
+                if (!season.HasSchedule)
+                {
+                    store.PrepareSchedule();
+                    season = store.Read();
+                }
+                message = null;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                season = null;
+                message = error.Message;
+            }
+        }
+
+        private void Change(Func<TitanSeason, bool> change)
+        {
+            try
+            {
+                bool saved = store.Change(change);
+                Reload();
+                if (!saved)
+                    message = "The entry changed. Review the current garage state.";
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                message = "The championship could not be saved. Try again.";
+                Debug.LogWarning(error.Message);
+            }
+        }
+
+        private void Update()
+        {
+            if (DevPanel.BlocksControls)
+                return;
+            var pad = TrialInput.Pad;
+            if (lineup != null)
+            {
+                if (TrialInput.Back)
+                    lineup = null;
+                else
+                {
+                    if (Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true)
+                        lineup.SelectStart(false);
+                    else if (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true)
+                        lineup.SelectStart(true);
+                    if (Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true)
+                    {
+                        if (lineup.StartSelected)
+                            StartFromLineup();
+                        else
+                            lineup = null;
+                    }
+                }
+                return;
+            }
+
+            int page = (Input.GetKeyDown(KeyCode.PageDown) || pad?.rightShoulder.wasPressedThisFrame == true ? 1 : 0) -
+                (Input.GetKeyDown(KeyCode.PageUp) || pad?.leftShoulder.wasPressedThisFrame == true ? 1 : 0);
+            if (page != 0)
+                SelectPage((TitanMode)(((int)Tab + page + 3) % 3), Kind);
+
+            int discipline = (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true ? 1 : 0) -
+                (Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true ? 1 : 0);
+            if (discipline != 0)
+            {
+                int index = Ground ? 3 : Kind == ChampionshipKind.Titan ? 0 : Kind == ChampionshipKind.Orbital ? 1 : 2;
+                int count = Tab == TitanMode.ModifiedTrial ? 4 : 3;
+                SelectPage(Tab, DisciplineAt((index + discipline + count) % count));
+            }
+            int move = (Input.GetKeyDown(KeyCode.DownArrow) || pad?.dpad.down.wasPressedThisFrame == true ? 1 : 0) -
+                (Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0);
+            row = Mathf.Clamp(row + move, 0, actions.Count - 1);
+            if ((Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true) && actions[row].Enabled)
+                InvokeAction(row);
+        }
+
+        private void InvokeAction(int index)
+        {
+            actions[index].Select();
+            RebuildActions();
+        }
+
+        private void Add(string label, Action action, bool enabled = true) => actions.Add((label, enabled, action));
+
+        private void RebuildActions()
+        {
+            actions.Clear();
+            if (Ground)
+                BuildGroundActions();
+            else if (Antigravity)
+                BuildHoverActions();
+            else switch (Tab)
+            {
+                case TitanMode.Championship: BuildSeasonActions(); break;
+                case TitanMode.ModifiedTrial: BuildTrialActions(); break;
+                case TitanMode.Cup: BuildCupActions(); break;
+            }
+            row = Mathf.Clamp(row, 0, actions.Count - 1);
+        }
+
+        private ChampionshipKind DisciplineAt(int index) => index switch
+        {
+            2 when Tab != TitanMode.Championship => ChampionshipKind.Antigravity,
+            3 => ChampionshipKind.Ground,
+            _ => (ChampionshipKind)index
+        };
+
+        private void BuildGroundActions()
+        {
+            Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
+            Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
+            Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
+            string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
+            modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
+        }
+
+        private void DrawGroundEvent(float x, float y)
+        {
+            Title(new Rect(x, y, 472, 27), GroundCourse.Name, 23, RetroConsole.Amber);
+            Line(x, y + 38, "SOLO  /  POINT TO POINT", 17);
+            Line(x, y + 72, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
+                GroundCourse.Car + "  /  STOCK RWD");
+            Line(x, y + 109, "Uphill sweepers, a blind crest and downhill braking.");
+            Line(x, y + 147, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
+            Title(new Rect(x, y + 209, 472, 27), VesperCity.Name, 20, RetroConsole.Amber);
+            Line(x, y + 245, "FREE ROAM  /  TITAN DOME CITY");
+            Line(x, y + 279, "Five districts connected by streets and elevated freeways.");
+        }
+
+        private void BuildHoverActions()
+        {
+            bool solo = Tab == TitanMode.ModifiedTrial;
+            var track = HoverTracks[hoverTrack];
+            string scene = track.Scene;
+            ArcadeDifficulty difficulty = RaceLaunch.DifficultyFor(scene);
+            Add(solo ? "Start solo time trial" : "Start Arcade race", () =>
+                RaceLaunch.Load(scene, solo ? RaceMode.TimeTrial : RaceMode.Arcade));
+            Add($"Course   /   {track.Name}", () => hoverTrack = (hoverTrack + 1) % HoverTracks.Length);
+            if (solo)
+                modifiedBest = new TrialRecordStore(track.Record, TrialVerification.Folder).Read();
+            else
+                Add($"AI difficulty   /   {difficulty}", () =>
+                    RaceLaunch.SetDifficulty(scene, (ArcadeDifficulty)(((int)difficulty + 1) % 3)));
+        }
+
+        private void DrawHoverEvent(float x, float y)
+        {
+            bool solo = Tab == TitanMode.ModifiedTrial;
+            var track = HoverTracks[hoverTrack];
+            Title(new Rect(x, y, 472, 27), track.Name, 23, RetroConsole.Amber);
+            string format = track.Sprint ? "POINT TO POINT" : $"{HoverCourse.Laps} LAPS";
+            Line(x, y + 38, $"{(solo ? "SOLO" : "ARCADE / FOUR RACERS")}  /  {format}", 17);
+            Line(x, y + 72, HoverCourse.Chassis + "  /  STOCK");
+            Line(x, y + 109, track.Description);
+            if (solo)
+                Line(x, y + 147, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
+        }
+
+        private int RouteForRound(int round) => season.schedule[round];
+
+        private void BuildSeasonActions()
+        {
+            if (season == null)
+            {
+                Add("Reload championship", Reload);
+                return;
+            }
+            if (season.Closed)
+            {
+                Add("Enter a new stock-budget season", () => Change(save =>
+                {
+                    if (!save.Closed) return false;
+                    save.StartNext();
+                    return true;
+                }));
+                return;
+            }
+            if (season.committed)
+            {
+                Add("Resume committed race", LaunchSeason);
+                return;
+            }
+
+            Add(season.IsFinal ? "Enter championship final" : $"Enter round {season.round + 1}", LaunchSeason);
+            TitanRoute route = Kind == ChampionshipKind.Titan ? TitanRoutes.All[RouteForRound(season.round)] : null;
+            if (route?.BranchGates != null)
+                Add($"Race line   /   {(branch ? route.BranchName : "Main route")}", () => branch = !branch);
+            else
+                branch = false;
+            if (season.round == 0)
+                Add($"Sponsor   /   {SponsorName(season.sponsor)}", () => Change(save =>
+                {
+                    if (save.committed || save.round != 0) return false;
+                    save.sponsor = 1 - save.sponsor;
+                    return true;
+                }));
+
+            bool separate = MixedOrbital;
+            int wear = season.Wear(separate);
+            Add("Full service   /   90 credits", () => Change(save =>
+            {
+                if (save.committed || save.Closed || save.credits < TitanSeason.ServicePrice || save.Wear(separate) == 0)
+                    return false;
+                save.credits -= TitanSeason.ServicePrice;
+                save.Service(separate, 0);
+                return true;
+            }), wear > 0 && season.credits >= TitanSeason.ServicePrice);
+            Add("Free service   /   reduce wear to 25%", () => Change(save =>
+            {
+                if (save.committed || save.Closed || save.Wear(separate) <= 25) return false;
+                save.Service(separate, 25);
+                return true;
+            }), wear > 25);
+            Add(season.WingLicensed ? $"Chassis   /   {Chassis}" :
+                OrbitalLeg ? "R-61 license   /   4 reputation" : "WC-9 license   /   4 reputation",
+                () => Change(save =>
+                {
+                    if (save.committed || save.Closed || !save.WingLicensed) return false;
+                    if (separate) save.orbitalTug = !save.orbitalTug;
+                    else save.wing = !save.wing;
+                    return true;
+                }), season.WingLicensed);
+
+            string part = OrbitalLeg ? "Vernier kit" : "Race controller";
+            bool owned = separate ? season.verniersOwned : season.controllerOwned;
+            bool fitted = separate ? season.verniersFitted : season.controllerFitted;
+            Add(!season.ControllerLicensed ? $"{part} access   /   2 reputation" : !owned ?
+                $"Buy {part.ToLowerInvariant()}   /   240 credits" : $"{part}   /   {(fitted ? "fitted" : "stored")}", () => Change(save =>
+            {
+                if (save.committed || save.Closed || !save.ControllerLicensed) return false;
+                bool previouslyOwned = separate ? save.verniersOwned : save.controllerOwned;
+                if (!previouslyOwned)
+                {
+                    if (save.credits < TitanSeason.ControllerPrice) return false;
+                    save.credits -= TitanSeason.ControllerPrice;
+                }
+                if (separate)
+                {
+                    save.verniersOwned = true;
+                    save.verniersFitted = !save.verniersFitted;
+                }
+                else
+                {
+                    save.controllerOwned = true;
+                    save.controllerFitted = !save.controllerFitted;
+                }
+                return true;
+            }), season.ControllerLicensed && (owned || season.credits >= TitanSeason.ControllerPrice));
+        }
+
+        private void LaunchSeason()
+        {
+            if (season == null || season.Closed)
+                return;
+            if (!season.committed)
+            {
+                int expectedRound = season.round;
+                int expectedSeason = season.id;
+                int route = RouteForRound(expectedRound);
+                Change(save =>
+                {
+                    if (save.id != expectedSeason || save.round != expectedRound || save.committed || save.Closed)
+                        return false;
+                    save.route = route;
+                    save.branch = branch;
+                    save.committed = true;
+                    return true;
+                });
+                if (message != null)
+                    return;
+            }
+            string eventName = season.IsFinal ? "CHAMPIONSHIP FINAL" : $"CHAMPIONSHIP / ROUND {season.round + 1}";
+            if (OrbitalLeg)
+            {
+                var entry = new OrbitalSeasonEvent(season, Combined);
+                ShowLineup(entry, eventName, () => entry.Launch());
+            }
+            else
+            {
+                var entry = new TitanEvent(season, Combined);
+                ArcadeDifficulty difficulty = season.IsFinal ? ArcadeDifficulty.Hard : ArcadeDifficulty.Normal;
+                ShowLineup(entry, eventName, () => entry.Launch(difficulty));
+            }
+        }
+
+        private void BuildTrialActions()
+        {
+            int route = Orbital ? orbitalTrial : titanTrial;
+            var titan = new TitanEvent(TitanMode.ModifiedTrial, titanTrial, new TitanBuild(Modified && wing, Modified && controller));
+            var orbit = new OrbitalSeasonEvent(TitanMode.ModifiedTrial, orbitalTrial, new OrbitalRaceBuild(Modified && tug, Modified && verniers, 0));
+            bool original = !Modified && route == (Orbital ? -1 : 0);
+            string record = original ? (Orbital ? TrialCourses.RedMeridianRecord : TrialCourses.BlackshoreRecord) :
+                Orbital ? orbit.Record : titan.ModifiedRecord;
+            modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
+            Add("Start solo time trial", () =>
+            {
+                if (original) RaceLaunch.Load(Orbital ? TrialCourses.RedMeridian : TrialCourses.Blackshore, RaceMode.TimeTrial);
+                else if (Orbital) orbit.Launch();
+                else titan.Launch();
+            });
+            Add($"Course   /   {CourseName(route)}", () =>
+            {
+                if (Orbital) orbitalTrial = NextRoute(orbitalTrial);
+                else titanTrial = NextRoute(titanTrial);
+            });
+            Add($"Specification   /   {(Modified ? "Modified" : "Stock")}", () =>
+            {
+                if (Orbital) orbitalModified = !orbitalModified;
+                else titanModified = !titanModified;
+            });
+            if (Modified)
+            {
+                Add($"Chassis   /   {(Orbital ? orbit.Build.Chassis : titan.Build.Chassis)}",
+                    () => { if (Orbital) tug = !tug; else wing = !wing; }, (Orbital ? verniers : controller) || !(Orbital ? tug : wing));
+                Add($"{(Orbital ? "Vernier kit" : "Race controller")}   /   {((Orbital ? verniers : controller) ? "fitted" : "stock")}",
+                    () => { if (Orbital) verniers = !verniers; else controller = !controller; }, Orbital ? tug : wing);
+            }
+        }
+
+        private int NextRoute(int index) => Orbital ? (index + 2) % (OrbitalSeasonCourses.All.Length + 1) - 1 :
+            (index + 1) % TitanRoutes.All.Length;
+
+        private string CourseName(int route) => Orbital ? (route < 0 ? OrbitalSeasonCourses.Standalone : OrbitalSeasonCourses.All[route]).Name :
+            TitanRoutes.All[route].Name;
+
+        private void BuildCupActions()
+        {
+            TitanCup cup = Cup;
+            if (cup.Started && cup.Round < cup.Routes.Length)
+            {
+                Add($"Race {cup.Round + 1}   /   {CourseName(cup.Routes[cup.Round])}", () => LaunchCup(false));
+                Add("Reset cup and edit itinerary", cup.Cancel);
+                return;
+            }
+            Add("Start three-race cup", () => { cup.Start(); LaunchCup(false); });
+            Add("Run first course as single Arcade race", () => LaunchCup(true));
+            for (int i = 0; i < cup.Routes.Length; i++)
+            {
+                int leg = i;
+                Add($"Race {i + 1}   /   {CourseName(cup.Routes[i])}", () => cup.Routes[leg] = NextRoute(cup.Routes[leg]));
+            }
+            Add($"AI difficulty   /   {cup.Difficulty}", () => cup.Difficulty = (ArcadeDifficulty)(((int)cup.Difficulty + 1) % 3));
+            Add($"Chassis   /   {(Orbital ? cup.OrbitalBuild.Chassis : cup.Build.Chassis)}", () =>
+            {
+                if (Orbital) cup.OrbitalBuild = new OrbitalRaceBuild(!cup.OrbitalBuild.Tug, cup.OrbitalBuild.Verniers, 0);
+                else cup.Build = new TitanBuild(!cup.Build.Wing, cup.Build.Controller);
+            });
+            Add($"{(Orbital ? "Vernier kit" : "Race controller")}   /   {((Orbital ? cup.OrbitalBuild.Verniers : cup.Build.Controller) ? "fitted" : "stock")}",
+                () =>
+                {
+                    if (Orbital) cup.OrbitalBuild = new OrbitalRaceBuild(cup.OrbitalBuild.Tug, !cup.OrbitalBuild.Verniers, 0);
+                    else cup.Build = new TitanBuild(cup.Build.Wing, !cup.Build.Controller);
+                });
+        }
+
+        private void LaunchCup(bool quick)
+        {
+            TitanCup cup = Cup;
+            int round = quick ? 0 : cup.Round;
+            int route = cup.Routes[round];
+            if (quick && (Orbital ? route < 0 && !cup.OrbitalBuild.Tug && !cup.OrbitalBuild.Verniers :
+                route == 0 && !cup.Build.Wing && !cup.Build.Controller))
+            {
+                RaceLaunch.Load(Orbital ? TrialCourses.RedMeridian : TrialCourses.Blackshore, RaceMode.Arcade, cup.Difficulty);
+                return;
+            }
+            TitanMode mode = quick ? TitanMode.OpenRace : TitanMode.Cup;
+            string eventName = $"CUSTOM CUP / RACE {round + 1} OF {cup.Routes.Length}";
+            if (Orbital)
+            {
+                var entry = new OrbitalSeasonEvent(mode, route, cup.OrbitalBuild, round);
+                if (quick)
+                    entry.Launch(cup.Difficulty);
+                else
+                    ShowLineup(entry, eventName, () => entry.Launch(cup.Difficulty));
+            }
+            else
+            {
+                var entry = new TitanEvent(mode, route, cup.Build, round: round);
+                if (quick)
+                    entry.Launch(cup.Difficulty);
+                else
+                    ShowLineup(entry, eventName, () => entry.Launch(cup.Difficulty));
+            }
+        }
+
+        private void ShowLineup(TitanEvent entry, string eventName, Action launch)
+        {
+            TitanRoute route = TitanRoutes.All[entry.Route];
+            string name = entry.Branch ? $"{route.Name} / {route.BranchName}" : route.Name;
+            portraits ??= new CraftPortraits();
+            lineup = new PreRaceLineup(entry.RivalIds, false, entry.Build.Wing, entry.Build.Chassis, eventName,
+                RouteSummary(name, route.Laps, route.Kilometers), launch, portraits);
+        }
+
+        private void ShowLineup(OrbitalSeasonEvent entry, string eventName, Action launch)
+        {
+            OrbitalCourse course = OrbitalSeasonCourses.ForRoute(entry.Route);
+            portraits ??= new CraftPortraits();
+            lineup = new PreRaceLineup(entry.RivalIds, true, entry.Build.Tug, entry.Build.Chassis, eventName,
+                RouteSummary(course.Name, course.Laps, course.Kilometers), launch, portraits);
+        }
+
+        private static string RouteSummary(string name, int laps, float kilometers) =>
+            laps > 1 ? $"{name} / {laps} LAPS" : $"{name} / {kilometers:F1} KM";
+
+        private void StartFromLineup()
+        {
+            PreRaceLineup selected = lineup;
+            lineup = null;
+            selected?.Launch();
+        }
+
+        private void OnDestroy() => portraits?.Dispose();
+
+        private void OnGUI()
+        {
+            float scale = Mathf.Min(Screen.width / 1100f, Screen.height / 650f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            float w = Screen.width / scale;
+            float h = Screen.height / scale;
+            RetroConsole.Fill(new Rect(0, 0, w, h), new Color(.078f, .053f, .037f));
+            if (lineup != null)
+            {
+                lineup.Draw(w, h, () => lineup = null, StartFromLineup);
+                RetroConsole.DrawScanlines(new Rect(0, 0, w, h));
+                return;
+            }
+
+            float x = (w - 1010f) * .5f;
+            float y = (h - 576f) * .5f;
+
+            Title(new Rect(x, y + 1, 740, 65), GameProfile.Title, 44, RetroConsole.Ivory);
+            string[] pages = { "CHAMPIONSHIP", "TIME TRIALS", "CUSTOM CUPS" };
+            for (int i = 0; i < pages.Length; i++)
+                if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], (int)Tab == i) && !DevPanel.BlocksControls)
+                    SelectPage((TitanMode)i, Kind);
+            string[] disciplines = Tab == TitanMode.ModifiedTrial
+                ? new[] { "Titan", "Saturn's rings", "Antigravity", "Ground" }
+                : new[] { "Titan", "Saturn's rings", Tab == TitanMode.Championship ? "Combined circuit" : "Antigravity" };
+            float buttonWidth = 498f / disciplines.Length;
+            for (int i = 0; i < disciplines.Length; i++)
+                if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)
+                    SelectPage(Tab, DisciplineAt(i));
+
+            RetroConsole.Panel(new Rect(x, y + 127, 482, 372), strong: true);
+            RetroConsole.Panel(new Rect(x + 498, y + 127, 512, 372), strong: true);
+            for (int i = 0; i < actions.Count; i++)
+            {
+                var rect = new Rect(x + 16, y + 145 + i * 40, 450, 32);
+                bool previous = GUI.enabled;
+                GUI.enabled = actions[i].Enabled && !DevPanel.BlocksControls;
+                bool click = RetroConsole.Button(rect, actions[i].Label, row == i);
+                GUI.enabled = previous;
+                if (click)
+                {
+                    row = i;
+                    InvokeAction(i);
+                    return;
+                }
+            }
+
+            if (Ground) DrawGroundEvent(x + 518, y + 141);
+            else if (Antigravity) DrawHoverEvent(x + 518, y + 141);
+            else if (Tab == TitanMode.Championship) DrawSeason(x + 518, y + 141);
+            else if (Tab == TitanMode.ModifiedTrial) DrawTrial(x + 518, y + 141);
+            else DrawCup(x + 518, y + 141);
+            if (message != null)
+                Label(new Rect(x, y + 515, 880, 31), message, 15, RetroConsole.Amber);
+            if (RetroConsole.Button(new Rect(x + 900, y + 515, 110, 31), "QUIT") && !DevPanel.BlocksControls)
+                Application.Quit();
+            RetroConsole.DrawScanlines(new Rect(0, 0, w, h));
+        }
+
+        private string SponsorName(int sponsor) => Combined ? (sponsor == 0 ? "Interworld Survey" : "RingRunners Relay") :
+            Orbital ? (sponsor == 0 ? "Ring Survey" : "Saturn Relay") : (sponsor == 0 ? "Shoreline Survey" : "Titan Relay");
+
+        private void DrawSeason(float x, float y)
+        {
+            if (season == null)
+                return;
+            string header = season.Closed ? season.round < season.results.Length ? "FINAL CUT MISSED" :
+                season.Place() == 0 ? "CHAMPION" : "SEASON COMPLETE" : season.IsFinal ?
+                "CHAMPIONSHIP FINAL" : $"QUALIFIER {season.round + 1} OF {season.FinalRound}";
+            Title(new Rect(x, y, 472, 26), header, 23, RetroConsole.Amber);
+            Line(x, y + 33, $"{season.credits} credits   /   {season.reputation} rep   /   {season.titles} titles");
+            Line(x, y + 58, Combined ? $"Wear   TITAN {season.wear}%   /   ORBITAL {season.orbitalWear}%" :
+                $"Craft wear   {season.wear}%");
+            if (!season.Closed)
+            {
+                int index = season.committed ? season.route : RouteForRound(season.round);
+                string track;
+                string info;
+                if (OrbitalLeg)
+                {
+                    OrbitalCourse route = OrbitalSeasonCourses.ForRoute(index);
+                    track = route.Laps > 1 ? $"{route.Name}   /   {route.Laps} laps" : $"{route.Name}   /   {route.Kilometers:F1} km";
+                    info = route.Description;
+                }
+                else
+                {
+                    TitanRoute route = TitanRoutes.All[index];
+                    track = route.Laps > 1 ? $"{route.Name}   /   {route.Laps} laps" : $"{route.Name}   /   {route.Kilometers:F1} km";
+                    info = (season.committed ? season.branch : branch) ? route.BranchName : route.Description;
+                }
+                Title(new Rect(x, y + 89, 472, 26), track, 19, RetroConsole.Ivory);
+                Line(x, y + 116, info, 14);
+                Line(x, y + 141, season.sponsor == 0 ? "Sponsor   /   Clean finish +85 credits" : "Sponsor   /   Podium +110 credits", 14);
+            }
+            else
+                Line(x, y + 90, "Workshop licenses carry into your next entry.");
+            Line(x, y + 173, "STANDINGS   /   TOP THREE ADVANCE", 14, RetroConsole.Amber);
+            if (season.HasLineup)
+                DrawStandings(x, y + 197, season.results, season.Lineup);
+            else
+                Line(x, y + 197, "Rivals are drawn when you enter round 1.");
+            if (season.round > 0)
+            {
+                TitanResult result = season.results[season.round - 1];
+                Line(x, y + 293, $"{(result.Player.finished ? "Last race  P" + (result.Place + 1) : "Last race  DNF")}   /   Purse {result.basePurse}   Sponsor {result.sponsorPurse}", 14);
+            }
+        }
+
+        private void DrawTrial(float x, float y)
+        {
+            int id = Orbital ? orbitalTrial : titanTrial;
+            Title(new Rect(x, y, 472, 26), CourseName(id), 23, RetroConsole.Amber);
+            int laps = Orbital ? OrbitalSeasonCourses.ForRoute(id).Laps : TitanRoutes.All[id].Laps;
+            string specification = Modified ? "MODIFIED" : "STOCK";
+            string format = laps > 1 ? $"{laps} LAPS" : "POINT TO POINT";
+            Line(x, y + 38, $"SOLO  /  {format}  /  {specification}", 17);
+            Line(x, y + 74, Orbital ? (id < 0 ? OrbitalSeasonCourses.Standalone : OrbitalSeasonCourses.All[id]).Description :
+                TitanRoutes.All[id].Description, 14);
+            Line(x, y + 132, modifiedBest == null ? "No best for this configuration" :
+                $"Personal best   {TimeText(modifiedBest.OfficialTime)}", 20, RetroConsole.Ivory);
+        }
+
+        private void DrawCup(float x, float y)
+        {
+            TitanCup cup = Cup;
+            string heading = !cup.Started ? "THREE-RACE CUP" : cup.Round == cup.Routes.Length ?
+                "CUP COMPLETE" : $"RACE {cup.Round + 1} OF {cup.Routes.Length}";
+            Title(new Rect(x, y, 472, 26), heading, 23, RetroConsole.Amber);
+            for (int i = 0; i < cup.Routes.Length; i++)
+                Line(x, y + 39 + 26 * i, $"{i + 1}   {CourseName(cup.Routes[i])}");
+            Line(x, y + 126, $"{cup.Difficulty} AI   /   {(Orbital ? cup.OrbitalBuild.Chassis : cup.Build.Chassis)}");
+            if (cup.Started)
+                DrawStandings(x, y + 168, cup.Results, cup.RivalIds);
+        }
+
+        private static void DrawStandings(float x, float y, TitanResult[] results, int[] rivalIds = null)
+        {
+            var standings = TitanResult.Standings(results, rivalIds: rivalIds);
+            for (int i = 0; i < standings.Length; i++)
+            {
+                var entry = standings[i];
+                Line(x, y + i * 23, $"{i + 1}   {ArcadeRace.Names[entry.Pilot],-5}   {entry.Points,2} pts", 16,
+                    entry.Pilot == 0 ? RetroConsole.Amber : RetroConsole.Ivory);
+            }
+        }
+
+        private static void Line(float x, float y, string text, int size = 16, Color? color = null) =>
+            Label(new Rect(x, y, 472, 26), text, size, color ?? RetroConsole.Muted);
+    }
+}

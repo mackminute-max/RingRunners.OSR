@@ -1,0 +1,305 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+namespace BurnWindow
+{
+    internal static class TitanVerification
+    {
+        internal static bool Active => TrialVerification.Has("-titan-championship-smoke") || TrialVerification.Has("-titan-cup-smoke");
+
+        internal static void Begin()
+        {
+            var store = new TitanSeasonStore();
+            if (TrialVerification.Has("-titan-cup-smoke"))
+            {
+                TitanCup cup = TitanEvent.Cup;
+                if (!cup.Started)
+                {
+                    cup.Build = new TitanBuild(true, true);
+                    cup.Routes[0] = 2;
+                    cup.Routes[1] = 4;
+                    cup.Routes[2] = 5;
+                    cup.Start(new System.Random(7));
+                }
+                new TitanEvent(TitanMode.Cup, cup.Routes[cup.Round], cup.Build, round: cup.Round).Launch(ArcadeDifficulty.Easy);
+                return;
+            }
+
+            TitanSeason season = store.Read();
+            if (season.round == 0 && (!VerifySettlementRecovery() || !VerifyLegacySchedule() || !VerifyScheduleDraw()))
+            {
+                Fail("A stock entry did not recover from a DNF or settlement was duplicated.");
+                return;
+            }
+
+            if (!season.committed)
+            {
+                store.Change(save =>
+                {
+                    if (!save.HasSchedule)
+                        save.schedule = TrialVerification.Has("-mixed-schedule-smoke") ?
+                            ChampionshipSchedule.Draw(ChampionshipKind.Titan, new System.Random(11)) :
+                            ChampionshipSchedule.Legacy(ChampionshipKind.Titan);
+                    int route = save.schedule[save.round];
+                    if (!save.HasLineup)
+                        save.rivalIds = ArcadeRace.DrawRivals(new System.Random(2));
+                    save.route = route;
+                    save.branch = TrialVerification.Has("-titan-alt-lines") && TitanRoutes.All[route].BranchGates != null;
+                    save.committed = true;
+                    return true;
+                });
+                season = store.Read();
+            }
+            bool final = season.round == 4;
+            new TitanEvent(season).Launch(final ? ArcadeDifficulty.Hard : ArcadeDifficulty.Normal);
+        }
+
+        internal static void RaceFinished(TitanEvent entry, ArcadeRace race, bool settled)
+        {
+            TitanResult result = TitanResult.FromRace(entry.Route, race);
+            bool repeated = settled && entry.Settle(result);
+            if (!settled || !result.Player.finished || repeated)
+            {
+                Fail($"{TitanRoutes.All[entry.Route].Name}, settled={settled}, gate " +
+                    $"{race.Player.Timing.Next}/{race.Player.Timing.Gates.Length}, duplicates={repeated}.");
+                return;
+            }
+
+            Debug.Log($"TITAN {entry.Mode} {entry.Round + 1}: {TitanRoutes.All[entry.Route].Name}, " +
+                $"P{result.Place + 1}, {result.Player.time:F2}s.");
+            bool finished;
+            if (entry.Mode == TitanMode.Championship)
+            {
+                TitanSeason season = new TitanSeasonStore().Read();
+                if (season.round != entry.Round + 1 || season.committed || (season.Closed && season.round != 5) ||
+                    (entry.Round == 4 && result.order.Length != 3))
+                {
+                    Fail("The completed round did not restore or the entry failed to reach the final.");
+                    return;
+                }
+                Debug.Log($"TITAN SEASON GRID {season.round}: {string.Join(", ", Array.ConvertAll(entry.RivalIds, id => ArcadeRace.Names[id]))}");
+                finished = season.Closed;
+            }
+            else
+            {
+                TitanCup cup = TitanEvent.Cup;
+                Debug.Log($"TITAN CUP GRID {cup.Round}: {string.Join(", ", Array.ConvertAll(cup.RivalIds, id => ArcadeRace.Names[id]))}");
+                finished = cup.Round == cup.Results.Length;
+                if (finished && !VerifyCupStandings(cup))
+                {
+                    Fail("Cup points did not match the selected roster and race results.");
+                    return;
+                }
+            }
+
+            if (finished)
+            {
+                Debug.Log($"TITAN {entry.Mode.ToString().ToUpperInvariant()} SMOKE PASS");
+                Application.Quit(0);
+            }
+            else
+            {
+                Time.timeScale = 1f;
+                TrialInput.OpenMenu();
+            }
+        }
+
+        internal static bool VerifyCupStandings(TitanCup cup)
+        {
+            var standings = TitanResult.Standings(cup.Results, rivalIds: cup.RivalIds);
+            int[] points = { 10, 7, 5, 3 };
+            if (standings.Length != points.Length)
+                return false;
+
+            foreach (var entry in standings)
+            {
+                if (entry.Pilot != 0 && Array.IndexOf(cup.RivalIds, entry.Pilot) < 0)
+                    return false;
+                int expected = 0;
+                foreach (TitanResult round in cup.Results)
+                {
+                    int place = Array.FindIndex(round.order, pilot => pilot.id == entry.Pilot);
+                    if (place < 0)
+                        return false;
+                    if (round.order[place].finished)
+                        expected += points[place];
+                }
+                if (entry.Points != expected)
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool VerifySettlementRecovery()
+        {
+            string folder = Path.Combine(TrialVerification.Folder, "settlement-fixture");
+            var store = new TitanSeasonStore(folder);
+            if (store.Read().HasLineup)
+                return false;
+            store.Change(save =>
+            {
+                save.schedule = ChampionshipSchedule.Legacy(ChampionshipKind.Titan);
+                save.credits = 0;
+                save.wear = 55;
+                save.route = 1;
+                save.committed = true;
+                return true;
+            });
+            TitanSeason committed = store.Read();
+            int[] lineup = committed.Lineup;
+            if (!committed.HasLineup || lineup.Length != ArcadeRace.DefaultRivals.Length ||
+                lineup.Distinct().Count() != lineup.Length || lineup.Any(id => id <= 0 || id >= ArcadeRace.Names.Length))
+                return false;
+
+            var lost = new TitanResult
+            {
+                route = 1,
+                order = lineup.Select(id => new TitanResult.Pilot { id = id, finished = true })
+                    .Append(new TitanResult.Pilot { id = 0, finished = false }).ToArray()
+            };
+            var entry = new TitanEvent(committed);
+            int outsider = Enumerable.Range(1, ArcadeRace.Names.Length - 1).First(id => !lineup.Contains(id));
+            lost.order[0].id = outsider;
+            if (entry.Settle(lost, store))
+                return false;
+            lost.order[0].id = lineup[0];
+            if (!entry.Settle(lost, store) || entry.Settle(lost, store))
+                return false;
+            TitanSeason restored = store.Read();
+            if (restored.round != 1 || restored.credits != 110 || restored.reputation != 1 || restored.committed)
+                return false;
+
+            // A damaged primary falls back to the pre-settlement committed entry, with the matching balance.
+            string path = Path.Combine(folder, "titan-championship.json");
+            File.WriteAllText(path, "invalid save");
+            restored = store.Read();
+            if (!restored.committed || restored.round != 0 || restored.credits != 0 ||
+                !restored.Lineup.SequenceEqual(lineup) || !entry.Settle(lost, store))
+                return false;
+            if (!store.Change(save =>
+            {
+                save.credits -= TitanSeason.ServicePrice;
+                save.wear = 0;
+                return save.credits >= 0;
+            }))
+                return false;
+            restored = store.Read();
+            if (restored.credits != 20 || restored.wear != 0 || restored.Place() != 3)
+                return false;
+
+            for (int round = 1; round < 4; round++)
+            {
+                int route = TitanRoutes.ChampionshipRoute(round);
+                if (!store.Change(save =>
+                {
+                    save.route = route;
+                    save.committed = true;
+                    return true;
+                }))
+                    return false;
+                var won = new TitanResult
+                {
+                    route = route,
+                    order = lineup.Prepend(0).Select(id => new TitanResult.Pilot { id = id, finished = true }).ToArray()
+                };
+                if (!new TitanEvent(store.Read()).Settle(won, store))
+                    return false;
+            }
+            restored = store.Read();
+            if (restored.round != 4 || restored.Closed || restored.wing || restored.controllerOwned ||
+                restored.credits <= 20 || restored.results[3].sponsorPurse != 85 ||
+                !restored.Lineup.SequenceEqual(lineup) || !restored.QualifiedRivals().SequenceEqual(lineup.Take(2)))
+                return false;
+
+            if (!store.Change(save =>
+            {
+                save.route = TitanRoutes.ChampionshipRoute(save.round);
+                save.committed = true;
+                return true;
+            }))
+                return false;
+
+            var final = new TitanEvent(store.Read());
+            var finalResult = new TitanResult
+            {
+                route = final.Route,
+                order = final.RivalIds.Prepend(0).Select(id => new TitanResult.Pilot { id = id, finished = true }).ToArray()
+            };
+            if (!final.Settle(finalResult, store) || !store.Read().Closed)
+                return false;
+            if (!store.Change(save =>
+            {
+                save.StartNext();
+                return true;
+            }))
+                return false;
+            restored = store.Read();
+            return restored.id == 2 && restored.round == 0 && restored.HasLineup && restored.HasSchedule &&
+                restored.schedule.Count(route => TitanRoutes.All[route].Laps > 1) == 2;
+        }
+
+        private static bool VerifyScheduleDraw()
+        {
+            foreach (ChampionshipKind kind in Enum.GetValues(typeof(ChampionshipKind)))
+            {
+                int[] rounds = ChampionshipSchedule.Draw(kind, new System.Random(25));
+                if (rounds.Length != ChampionshipSchedule.RoundCount(kind))
+                    return false;
+
+                for (int round = 0; round < rounds.Length; round++)
+                {
+                    if (!ChampionshipSchedule.IsRoute(kind, round, rounds[round]))
+                        return false;
+                }
+
+                foreach (bool orbital in new[] { false, true })
+                {
+                    int[] routes = rounds.Where((route, round) => ChampionshipSchedule.OrbitalLeg(kind, round) == orbital).ToArray();
+                    int circuits = routes.Count(route => orbital ? OrbitalSeasonCourses.ForRoute(route).Laps > 1 : TitanRoutes.All[route].Laps > 1);
+                    if (routes.Length > 0 && (routes.Distinct().Count() != routes.Length || circuits == 0 || circuits == routes.Length))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool VerifyLegacySchedule()
+        {
+            string folder = Path.Combine(TrialVerification.Folder, "schedule-fixture");
+            Directory.CreateDirectory(folder);
+            var prior = new TitanSeason { version = 1, round = 1, credits = 410, wear = 17, reputation = 1,
+                committed = true, route = 3 };
+            prior.results[0] = new TitanResult
+            {
+                route = 1, basePurse = 110,
+                order = new TitanResult.Pilot[] { new() { id = 1, finished = true }, new() { id = 2, finished = true },
+                    new() { id = 3, finished = true }, new() { id = 0 } }
+            };
+            string path = Path.Combine(folder, "titan-championship.json");
+            var store = new TitanSeasonStore(folder);
+            for (int version = 1; version < TitanSeason.CurrentVersion; version++)
+            {
+                prior.version = version;
+                prior.rivalIds = version >= 3 ? new[] { 1, 2, 3 } : null;
+                prior.route = version == 1 ? 3 : 2;
+                File.WriteAllText(path, JsonUtility.ToJson(prior));
+                TitanSeason updated = store.Read();
+                if (updated.version != TitanSeason.CurrentVersion || !updated.HasLineup ||
+                    !updated.Lineup.SequenceEqual(ArcadeRace.DefaultRivals) || !updated.committed ||
+                    updated.round != 1 || updated.route != 2 || updated.credits != 410 ||
+                    updated.wear != 17 || updated.results[0].basePurse != 110)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static void Fail(string reason)
+        {
+            Debug.LogError($"TITAN SMOKE FAILED: {reason}");
+            Application.Quit(1);
+        }
+    }
+}

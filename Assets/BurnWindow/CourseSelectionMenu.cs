@@ -1,0 +1,27 @@
+using UnityEngine;
+
+namespace BurnWindow
+{
+    public sealed class CourseSelectionMenu : MonoBehaviour
+    {
+        private void Awake()
+        {
+            if (TrialVerification.Boot())
+                return;
+
+            var background = new GameObject("Main menu camera", typeof(Camera));
+            background.transform.SetParent(transform, false);
+            Camera camera = background.GetComponent<Camera>();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = RetroConsole.ScreenInk;
+            var host = new GameObject("Racing hub");
+            host.transform.SetParent(transform, false);
+            var hub = host.AddComponent<TitanHub>();
+            hub.Open();
+            if (TrialVerification.HoverSmoke)
+                StartCoroutine(TrialVerification.StartHoverRace(hub));
+            else if (TrialVerification.GroundSmoke || TrialVerification.CitySmoke)
+                StartCoroutine(TrialVerification.StartGroundRace(hub));
+        }
+    }
+}

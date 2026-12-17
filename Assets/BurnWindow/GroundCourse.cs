@@ -1,0 +1,342 @@
+using System;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace BurnWindow
+{
+    internal sealed class GroundCourse : IGroundSurface
+    {
+        internal const string Name = "Copper Ridge Run";
+        internal const string Car = "CR-04 Club Racer";
+        internal const float RoadHalf = 5.8f;
+        private const float Shoulder = 11f;
+        private const float Runoff = 27f;
+        private const int SamplesPerSection = 40;
+        private const int Markers = 9;
+        private readonly Frame[] frames;
+        private readonly float[] distances;
+        private readonly Collider asphalt;
+        private readonly Collider leftShoulder, rightShoulder, runoffLeft, runoffRight;
+        private readonly Collider ground;
+        private readonly MeshRenderer[][] signals;
+        private readonly Material signalOff, signalOn;
+        private int lit = -1;
+        internal readonly float[] GateStations = new float[Markers];
+        internal readonly RaceGate[] Gates = new RaceGate[Markers];
+        internal float Length => distances[^1];
+        internal Camera Camera { get; }
+
+        internal readonly struct Frame
+        {
+            internal readonly Vector3 Center;
+            internal readonly Quaternion Rotation;
+            internal Vector3 Forward => Rotation * Vector3.forward;
+            internal Vector3 Up => Rotation * Vector3.up;
+            internal Vector3 Right => Rotation * Vector3.right;
+
+            internal Frame(Vector3 center, Quaternion rotation)
+            {
+                Center = center;
+                Rotation = rotation;
+            }
+
+            internal Vector3 At(float offset, float height = 0f) => Center + Right * offset + Up * height;
+        }
+
+        internal GroundCourse(Transform root)
+        {
+            Vector3[] points =
+            {
+                new(0, 2, 0), new(0, 2, 165), new(7, 9, 320), new(74, 22, 431),
+                new(194, 34, 451), new(300, 44, 497), new(317, 48, 589), new(249, 52, 688),
+                new(257, 48, 801), new(343, 32, 890), new(448, 14, 918), new(534, 7, 978),
+                new(534, 4, 1080), new(435, 4, 1149), new(386, 8, 1232), new(428, 14, 1352),
+                new(520, 13, 1482), new(527, 12, 1642)
+            };
+            float[] bank = { 0, 0, -2, -6, 1, 8, 8, -5, -6, 1, 4, 7, 9, -2, -8, -2, 3, 0 };
+            int count = (points.Length - 1) * SamplesPerSection + 1;
+            var positions = new Vector3[count];
+            var tilts = new float[count];
+            frames = new Frame[count];
+            distances = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                int section = Mathf.Min(points.Length - 2, i / SamplesPerSection);
+                float t = (float)(i - section * SamplesPerSection) / SamplesPerSection;
+                Vector3 p = points[section];
+                Vector3 q = points[section + 1];
+                Vector3 a = section == 0 ? 2f * p - q : points[section - 1];
+                Vector3 b = section == points.Length - 2 ? 2f * q - p : points[section + 2];
+                positions[i] = .5f * (2f * p + (q - a) * t + (2f * a - 5f * p + 4f * q - b) * t * t +
+                    (3f * p - a - 3f * q + b) * t * t * t);
+                tilts[i] = Mathf.Lerp(bank[section], bank[section + 1], Mathf.SmoothStep(0f, 1f, t));
+                if (i > 0)
+                    distances[i] = distances[i - 1] + Vector3.Distance(positions[i], positions[i - 1]);
+            }
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 tangent = positions[Mathf.Min(i + 1, count - 1)] - positions[Mathf.Max(i - 1, 0)];
+                frames[i] = new Frame(positions[i], Quaternion.LookRotation(tangent) * Quaternion.Euler(0, 0, tilts[i]));
+            }
+
+            var road = Material(new Color(.115f, .149f, .15f));
+            var gravel = Material(new Color(.46f, .276f, .19f));
+            var soil = Material(new Color(.48f, .294f, .203f));
+            var paint = Material(new Color(.87f, .83f, .64f));
+            var amber = Material(new Color(.90f, .50f, .19f));
+            var steel = Material(new Color(.18f, .245f, .233f));
+            var concrete = Material(new Color(.57f, .47f, .37f));
+            signalOff = Material(new Color(.16f, .22f, .19f));
+            signalOn = Material(new Color(.36f, 1f, .61f));
+            signalOn.EnableKeyword("_EMISSION");
+            signalOn.SetColor("_EmissionColor", new Color(.38f, 1f, .61f) * .85f);
+
+            asphalt = Strip(root, "Banked asphalt", -RoadHalf, RoadHalf, 0f, 0f, road, true);
+            leftShoulder = Strip(root, "Left gravel shoulder", -Shoulder, -RoadHalf, 0f, 0f, gravel, true);
+            rightShoulder = Strip(root, "Right gravel shoulder", RoadHalf, Shoulder, 0f, 0f, gravel, true);
+            runoffLeft = Strip(root, "Left embankment", -Runoff, -Shoulder, 0f, 0f, soil, true, dropLeft: true);
+            runoffRight = Strip(root, "Right embankment", Shoulder, Runoff, 0f, 0f, soil, true, dropRight: true);
+            ground = Box(root, "Copper basin", new Vector3(267f, -5f, 800f), new Vector3(3000f, 8f, 3600f),
+                Quaternion.identity, soil, true).GetComponent<Collider>();
+            var railContact = new PhysicsMaterial("Guardrail contact")
+            {
+                dynamicFriction = .08f, staticFriction = .11f, bounciness = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum
+            };
+            foreach (int side in new[] { -1, 1 })
+            {
+                float edge = side * (RoadHalf - .23f);
+                Strip(root, "Road edge line", edge - .075f, edge + .075f, .018f, .018f, paint, false);
+                float rail = side * Shoulder;
+                Collider wall = Strip(root, "Guardrail", rail, rail, .04f, .98f, steel, true, facingIn: side == -1);
+                wall.sharedMaterial = railContact;
+                Strip(root, "Guardrail reflective cap", rail - .09f, rail + .09f, 1f, 1f, amber, false);
+            }
+
+            AddMarkings(root, paint, amber, steel, concrete);
+
+            signals = new MeshRenderer[Markers][];
+            for (int i = 0; i < Markers; i++)
+            {
+                bool line = i == 0 || i == Markers - 1;
+                float station = Mathf.Lerp(27f, Length - 53f, i / (float)(Markers - 1));
+                GateStations[i] = station;
+                Frame frame = Sample(station);
+                Gates[i] = new RaceGate(frame.At(0f, 1.25f), frame.Forward, RoadHalf * 2f + 1.1f, 5.5f, frame.Up);
+                signals[i] = new MeshRenderer[2];
+                for (int side = 0; side < 2; side++)
+                {
+                    float offset = (side == 0 ? -1f : 1f) * (RoadHalf + 1.3f);
+                    Box(root, "Timing pylon", frame.At(offset, 1.05f), new Vector3(.53f, 2.1f, .53f), frame.Rotation, steel, true);
+                    signals[i][side] = Box(root, "Timing signal", frame.At(offset, 2.27f), new Vector3(.72f, .32f, .58f),
+                        frame.Rotation, signalOff).GetComponent<MeshRenderer>();
+                }
+                if (line)
+                    Box(root, "Timing stripe", frame.At(0f, .023f), new Vector3(RoadHalf * 2f, .028f, .54f), frame.Rotation, paint);
+            }
+
+            var sun = new GameObject("Copper Ridge sun", typeof(Light));
+            sun.transform.SetParent(root, false);
+            sun.transform.rotation = Quaternion.Euler(37f, -38f, 0f);
+            Light light = sun.GetComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = new Color(1f, .83f, .63f);
+            light.intensity = 1.05f;
+            light.shadows = LightShadows.Soft;
+            RenderSettings.skybox = null;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.68f, .66f, .61f);
+            RenderSettings.ambientEquatorColor = new Color(.56f, .46f, .36f);
+            RenderSettings.ambientGroundColor = new Color(.31f, .25f, .22f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = .0016f;
+            RenderSettings.fogColor = new Color(.77f, .55f, .39f);
+
+            var chase = new GameObject("Ground chase camera", typeof(Camera));
+            chase.transform.SetParent(root, false);
+            Camera = chase.GetComponent<Camera>();
+            Camera.clearFlags = CameraClearFlags.SolidColor;
+            Camera.backgroundColor = RenderSettings.fogColor;
+            Camera.nearClipPlane = .18f;
+            Camera.farClipPlane = 2200f;
+        }
+
+        internal Frame Sample(float station)
+        {
+            station = Mathf.Clamp(station, 0f, Length);
+            int index = Array.BinarySearch(distances, station);
+            if (index >= 0)
+                return frames[index];
+            int next = ~index;
+            float t = Mathf.InverseLerp(distances[next - 1], distances[next], station);
+            return new Frame(Vector3.Lerp(frames[next - 1].Center, frames[next].Center, t),
+                Quaternion.Slerp(frames[next - 1].Rotation, frames[next].Rotation, t));
+        }
+
+        internal float StationNear(Vector3 position, float previous)
+        {
+            int index = Array.BinarySearch(distances, previous);
+            if (index < 0) index = ~index;
+            int start = Mathf.Max(0, index - 24);
+            int end = Mathf.Min(frames.Length - 2, index + 24);
+            float station = previous;
+            float best = float.PositiveInfinity;
+            for (int i = start; i <= end; i++)
+            {
+                Vector3 offset = position - frames[i].Center;
+                Vector3 segment = frames[i + 1].Center - frames[i].Center;
+                float t = Mathf.Clamp01(Vector3.Dot(offset, segment) / segment.sqrMagnitude);
+                float error = (offset - segment * t).sqrMagnitude;
+                if (error >= best)
+                    continue;
+                best = error;
+                station = Mathf.Lerp(distances[i], distances[i + 1], t);
+            }
+            return station;
+        }
+
+        public bool IsSurface(Collider collider) =>
+            collider == asphalt || collider == leftShoulder || collider == rightShoulder ||
+            collider == runoffLeft || collider == runoffRight || collider == ground;
+        public float Grip(Collider collider) => collider == asphalt ? 1.37f :
+            collider == leftShoulder || collider == rightShoulder ? .81f : .62f;
+
+        internal void SetGate(int gate)
+        {
+            if (lit == gate)
+                return;
+            if (lit >= 0)
+                foreach (MeshRenderer renderer in signals[lit]) renderer.sharedMaterial = signalOff;
+            lit = gate;
+            if (lit >= 0)
+                foreach (MeshRenderer renderer in signals[lit]) renderer.sharedMaterial = signalOn;
+        }
+
+        private Vector3 TerrainEdge(Frame frame, float offset)
+        {
+            Vector3 point = frame.At(offset);
+            point.y = -1.15f;
+            return point;
+        }
+
+        private Collider Strip(Transform root, string name, float left, float right, float low, float high, Material material,
+            bool solid, bool dropLeft = false, bool dropRight = false, bool facingIn = false)
+        {
+            var vertices = new Vector3[frames.Length * 2];
+            var triangles = new int[(frames.Length - 1) * 6];
+            for (int i = 0; i < frames.Length; i++)
+            {
+                Frame frame = frames[i];
+                bool wall = left == right;
+                Vector3 heightAxis = wall ? Vector3.up : frame.Up;
+                vertices[i * 2] = dropLeft ? TerrainEdge(frame, left) : frame.At(left) + heightAxis * low;
+                vertices[i * 2 + 1] = dropRight ? TerrainEdge(frame, right) : frame.At(right) + heightAxis * high;
+                if (i == frames.Length - 1)
+                    continue;
+                int v = i * 2;
+                int t = i * 6;
+                triangles[t] = v;
+                triangles[t + 1] = facingIn ? v + 1 : v + 2;
+                triangles[t + 2] = facingIn ? v + 2 : v + 1;
+                triangles[t + 3] = v + 1;
+                triangles[t + 4] = facingIn ? v + 3 : v + 2;
+                triangles[t + 5] = facingIn ? v + 2 : v + 3;
+            }
+            var mesh = new Mesh { name = name, vertices = vertices, triangles = triangles };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            var host = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            host.transform.SetParent(root, false);
+            host.GetComponent<MeshFilter>().sharedMesh = mesh;
+            host.GetComponent<MeshRenderer>().sharedMaterial = material;
+            if (!solid)
+                return null;
+            var collider = host.AddComponent<MeshCollider>();
+            collider.sharedMesh = mesh;
+            return collider;
+        }
+
+        private void AddMarkings(Transform root, Material paint, Material amber, Material steel, Material concrete)
+        {
+            for (float s = 11f; s < Length - 10f; s += 18f)
+            {
+                Frame frame = Sample(s);
+                Box(root, "Center line", frame.At(0f, .024f), new Vector3(.12f, .023f, 5.2f), frame.Rotation, paint);
+            }
+
+            // Chevron boards face traffic before the major changes in direction.
+            for (float s = 52; s < Length - 80f; s += 24f)
+            {
+                Frame frame = Sample(s);
+                float turn = Vector3.SignedAngle(frame.Forward, Sample(s + 55f).Forward, Vector3.up);
+                if (Mathf.Abs(turn) < 20f)
+                    continue;
+                float side = -Mathf.Sign(turn);
+                Vector3 board = frame.At(side * (Shoulder + .35f), 1.82f);
+                Quaternion rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(frame.Forward, Vector3.up));
+                Box(root, "Bend marker post", board - Vector3.up * .9f, new Vector3(.12f, 1.8f, .13f), rotation, steel);
+                Box(root, "Bend marker", board, new Vector3(1.18f, .71f, .14f), rotation, steel);
+                for (int arm = -1; arm <= 1; arm += 2)
+                    Box(root, "Bend chevron", board + rotation * new Vector3(-.06f, .13f * arm, -.09f),
+                        new Vector3(.47f, .09f, .025f), rotation * Quaternion.Euler(0f, 0f, side * arm * 36f), amber);
+            }
+
+            for (float s = 28; s < Length - 12f; s += 73f)
+            {
+                Frame frame = Sample(s);
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 abutment = frame.At(side * 10.9f, -.15f);
+                    float height = Mathf.Max(1f, abutment.y + 1.3f);
+                    Vector3 basePoint = new(abutment.x, -1f + height * .5f, abutment.z);
+                    Quaternion alignment = Quaternion.LookRotation(Vector3.ProjectOnPlane(frame.Forward, Vector3.up));
+                    Box(root, "Road viaduct pier", basePoint, new Vector3(3.2f, height, 4.4f), alignment, concrete);
+                }
+            }
+
+            var random = new System.Random(471);
+            var rock = Material(new Color(.42f, .251f, .171f));
+            var pale = Material(new Color(.64f, .407f, .272f));
+            for (int i = 0; i < 75; i++)
+            {
+                float s = (float)random.NextDouble() * Length;
+                float offset = random.Next(50, 285) * (i % 2 == 0 ? -1f : 1f);
+                Vector3 p = Sample(s).At(offset);
+                bool clear = true;
+                for (int k = 0; k < frames.Length; k += 5)
+                {
+                    Vector3 d = frames[k].Center - p;
+                    if (d.x * d.x + d.z * d.z < 65f * 65f) { clear = false; break; }
+                }
+                if (!clear)
+                    continue;
+                float h = random.Next(8, 65);
+                Box(root, "Basin escarpment", new Vector3(p.x, -4f + h * .32f, p.z),
+                    new Vector3(random.Next(17, 69), h, random.Next(15, 54)),
+                    Quaternion.Euler(random.Next(-13, 13), random.Next(0, 180), random.Next(-17, 17)), i % 3 == 0 ? pale : rock);
+            }
+        }
+
+        internal static Material Material(Color color) => new(Shader.Find("Standard")) { color = color };
+
+        internal static GameObject Box(Transform parent, string name, Vector3 position, Vector3 dimensions,
+            Quaternion rotation, Material material, bool solid = false)
+        {
+            GameObject shape = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            shape.name = name;
+            shape.transform.SetParent(parent, false);
+            shape.transform.SetLocalPositionAndRotation(position, rotation);
+            shape.transform.localScale = dimensions;
+            shape.GetComponent<Renderer>().sharedMaterial = material;
+            if (!solid)
+            {
+                Collider collider = shape.GetComponent<Collider>();
+                collider.enabled = false;
+                Object.Destroy(collider);
+            }
+            return shape;
+        }
+    }
+
+}
