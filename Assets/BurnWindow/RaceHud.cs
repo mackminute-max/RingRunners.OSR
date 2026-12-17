@@ -42,7 +42,9 @@ namespace BurnWindow
             float center = (width - centerWidth) * .5f;
             float rightWidth = Mathf.Min(340f, center - 2f * Margin);
             float right = width - rightWidth - Margin;
-            Text(new Rect(right, 14, rightWidth, 25), name, 20, phosphor, TextAnchor.MiddleRight, title: true);
+            bool orbital = this == Orbital;
+            if (!orbital)
+                Text(new Rect(right, 14, rightWidth, 25), name, 20, phosphor, TextAnchor.MiddleRight, title: true);
             Text(new Rect(right, 39, rightWidth, 43), TimeText(timing.AdjustedTime), 39, phosphor, TextAnchor.MiddleRight);
 
             ArcadeRace.Entry[] order = arcade?.Standings;
@@ -77,13 +79,23 @@ namespace BurnWindow
                     $"S{sector + 1}  {time}", 12, muted, TextAnchor.MiddleRight);
             }
 
+            float left = Margin;
+            float standingsY = 15f;
+            if (orbital)
+            {
+                RetroConsole.Panel(new Rect(Margin, 10, 278, order == null ? 65 : 84 + order.Length * 20));
+                left += 10f;
+                Text(new Rect(left, 17, 258, 25), name, 20, phosphor, title: true);
+                standingsY = 45f;
+            }
+
             if (order != null)
-                DrawStandings(arcade, order);
+                DrawStandings(arcade, order, left, standingsY);
             else
             {
                 string best = ghost?.SaveError ?? (ghost?.NewBest == true ? "NEW PERSONAL BEST" :
                     ghost?.Best == null ? "PERSONAL BEST  —" : $"PERSONAL BEST  {TimeText(ghost.Best.OfficialTime)}");
-                Text(new Rect(Margin, 16, 310, 22), best, 15, phosphor);
+                Text(new Rect(left, standingsY + 1, orbital ? 258 : 310, 22), best, 15, phosphor);
             }
         }
 
@@ -93,7 +105,7 @@ namespace BurnWindow
             Text(new Rect(x, 33, 119, 30), value, 25, phosphor, TextAnchor.MiddleCenter);
         }
 
-        private static string GateProgress(TimedGates timing)
+        private static string GateProgress(TimedGates timing, bool compact = false)
         {
             if (timing.Finished)
                 return "CLEAR";
@@ -101,28 +113,29 @@ namespace BurnWindow
                 return "START";
             if (timing.Next == timing.Gates.Length - 1)
                 return "FINISH";
-            if (timing.LapCount > 1)
-                return timing.NextPhysicalGate == 0 ? "LINE" : $"{timing.NextPhysicalGate:00} / {timing.Layout.Length - 1:00}";
-            return $"{timing.Next:00} / {timing.Gates.Length - 2:00}";
+            int next = timing.NextPhysicalGate;
+            string gate = next == 0 ? "LINE" : $"{next:00}";
+            if (compact)
+                return timing.LapCount > 1 ? $"L{timing.CurrentLap} {gate}" : gate;
+            int total = timing.LapCount > 1 ? timing.Layout.Length - 1 : timing.Gates.Length - 2;
+            return next == 0 ? gate : $"{gate} / {total:00}";
         }
 
-        private void DrawStandings(ArcadeRace arcade, ArcadeRace.Entry[] order)
+        private void DrawStandings(ArcadeRace arcade, ArcadeRace.Entry[] order, float x, float top)
         {
-            Text(new Rect(Margin, 15, 258, 21), arcade.Over ? "FINAL STANDINGS" : "RACE ORDER", 15, phosphor, title: true);
-            Text(new Rect(Margin + 170, 38, 78, 16), arcade.Over ? "TIME" : "GATE", 12, muted, TextAnchor.MiddleRight);
+            Text(new Rect(x, top, 258, 21), arcade.Over ? "FINAL STANDINGS" : "RACE ORDER", 15, phosphor, title: true);
+            Text(new Rect(x + 170, top + 23, 78, 16), arcade.Over ? "TIME" : "GATE", 12, muted, TextAnchor.MiddleRight);
             for (int i = 0; i < order.Length; i++)
             {
                 ArcadeRace.Entry entry = order[i];
-                float y = 55 + i * 20;
+                float y = top + 40 + i * 20;
                 bool player = entry.Index == 0;
                 Color color = player ? phosphor : muted;
-                Text(new Rect(Margin, y, 47, 19), player ? $"> {i + 1:00}" : $"  {i + 1:00}", 15, color);
-                Text(new Rect(Margin + 56, y, 109, 19), ArcadeRace.Names[entry.Index], 15, color);
+                Text(new Rect(x, y, 47, 19), player ? $"> {i + 1:00}" : $"  {i + 1:00}", 15, color);
+                Text(new Rect(x + 56, y, 109, 19), ArcadeRace.Names[entry.Index], 15, color);
                 string status = entry.Timing.Finished ? TimeText(entry.Timing.AdjustedTime) : entry.Retired ? "DNF" :
-                    entry.Timing.Next == 0 ? "ST" : entry.Timing.Next == entry.Timing.Gates.Length - 1 ? "FIN" : $"{entry.Timing.Next:00}";
-                if (!entry.Timing.Finished && !entry.Retired && entry.Timing.LapCount > 1 && entry.Timing.Next > 0)
-                    status = $"L{entry.Timing.CurrentLap} {entry.Timing.NextPhysicalGate:00}";
-                Text(new Rect(Margin + 167, y, 81, 19), status, 15, color, TextAnchor.MiddleRight);
+                    GateProgress(entry.Timing, compact: true);
+                Text(new Rect(x + 167, y, 81, 19), status, 15, color, TextAnchor.MiddleRight);
             }
         }
 
@@ -143,21 +156,24 @@ namespace BurnWindow
         internal void DrawOrbitalFlight(float width, float height, ShuttleFlight craft, bool threatened, bool holding)
         {
             float speed = craft.Velocity.magnitude;
-            DrawSpeed(width, height, "RELATIVE SPEED", speed);
-            float y = height - 143f;
-            Row(y, "BRAKING DIST", $"{speed * speed / (2f * craft.BrakingAcceleration):F0} m");
-            Row(y + 19, "MANEUVER Δv", $"{craft.UsableBudget:F0} m/s");
-            Row(y + 38, "BRAKE RESERVE", $"{craft.Recovery:F0} m/s");
-            Row(y + 57, "HULL", $"{100 - craft.HullDamage}%", craft.HullDamage >= 25);
-            Row(y + 76, "PROPELLANT", $"{craft.PropellantFraction:P0}", craft.PropellantLow);
-            Meter(y + 99, craft.PropellantFraction, craft.PropellantLow);
+            const float rowHeight = 22f;
+            const float blockWidth = 247f;
+            float x = width - Margin - blockWidth;
+            float y = height - 184f;
+            DrawSpeed(width, y, "RELATIVE SPEED", speed);
+            Row(x, y, rowHeight, "BRAKING DIST", $"{speed * speed / (2f * craft.BrakingAcceleration):F0} m");
+            Row(x, y + 26, rowHeight, "MANEUVER Δv", $"{craft.UsableBudget:F0} m/s");
+            Row(x, y + 52, rowHeight, "BRAKE RESERVE", $"{craft.Recovery:F0} m/s");
+            Row(x, y + 78, rowHeight, "HULL", $"{100 - craft.HullDamage}%", craft.HullDamage >= 25);
+            Row(x, y + 104, rowHeight, "PROPELLANT", $"{craft.PropellantFraction:P0}", craft.PropellantLow);
+            Meter(y + 131, craft.PropellantFraction, craft.PropellantLow, x);
             if (threatened || holding || craft.PropellantLow)
             {
                 string status = threatened ? "DEBRIS AHEAD" :
                     craft.OnBrakeReserve ? "BRAKE RESERVE ONLY" :
                     holding ? (craft.Velocity == Vector3.zero ? "POSITION HELD" : "BRAKING TO HOLD") :
                     "LOW PROPELLANT";
-                Text(new Rect(Margin, y + 108, 247, 19), status, 14, threatened || craft.PropellantLow ? alert : phosphor);
+                Text(new Rect(x, y + 142, blockWidth, rowHeight), status, 14, threatened || craft.PropellantLow ? alert : phosphor);
             }
         }
 
@@ -200,24 +216,26 @@ namespace BurnWindow
         private void DrawSpeed(float width, float height, string label, float speed, string units = "m/s")
         {
             float x = width - Margin - 263f;
-            Text(new Rect(x, height - 111, 263, 20), label, 16, muted, TextAnchor.MiddleRight);
+            Text(new Rect(x, height - 117, 263, 20), label, 16, muted, TextAnchor.MiddleRight);
             Text(new Rect(x, height - 94, 210, 75), $"{Mathf.RoundToInt(speed):000}", 66, phosphor, TextAnchor.MiddleRight);
             Text(new Rect(x + 215, height - 47, 48, 22), units, 17, phosphor, TextAnchor.MiddleRight);
         }
 
-        private void Row(float y, string key, string value, bool warning = false)
+        private void Row(float y, string key, string value, bool warning = false) => Row(Margin, y, 18f, key, value, warning);
+
+        private void Row(float x, float y, float height, string key, string value, bool warning = false)
         {
-            Text(new Rect(Margin, y, 141, 18), key, 14, muted);
-            Text(new Rect(Margin + 145, y, 102, 18), value, 15, warning ? alert : phosphor, TextAnchor.MiddleRight);
+            Text(new Rect(x, y, 141, height), key, 14, muted);
+            Text(new Rect(x + 145, y, 102, height), value, 15, warning ? alert : phosphor, TextAnchor.MiddleRight);
         }
 
-        private void Meter(float y, float fraction, bool warning)
+        private void Meter(float y, float fraction, bool warning, float x = Margin)
         {
             const int segments = 20;
             float fill = Mathf.Clamp01(fraction) * segments;
             for (int i = 0; i < segments; i++)
             {
-                var cell = new Rect(Margin + i * 12.4f, y, 9.8f, 4f);
+                var cell = new Rect(x + i * 12.4f, y, 9.8f, 4f);
                 RetroConsole.Fill(new Rect(cell.x - 1f, cell.y - 1f, cell.width + 2f, cell.height + 2f), shadow);
                 RetroConsole.Fill(cell, i < fill ? (warning ? alert : phosphor) : emptyMeter);
             }
