@@ -85,6 +85,8 @@ Goal: the existing championship becomes the RR-PRO-001 season.
 - Season versions for all four disciplines (today: Atmospheric, Orbital, combined).
 
 ### Phase 4: Content waves (Titan and Saturn)
+> **Update 2026-12-17:** content now goes one discipline at a time (feel -> models -> tracks -> cups/seasons), Ground first. See [ground-roadmap.md](ground-roadmap.md).
+
 - Second vehicle per discipline from the first-wave list, then a third.
 - First-wave courses that fit the existing generators: Terminal Approach, Platform Slalom, Dune Skimmer (Atmospheric); Cassini Cross, Crius Shipwrights Circuit, Ringward Passage (Orbital); Velocity Centre, Hyperion Test Circuit, Trans-Titan Express (Anti-Grav); Commonwealth Grand Circuit, Foundry Circuit, Dunehammer (Ground).
 - Move content into data files so new courses and vehicles need little code.
