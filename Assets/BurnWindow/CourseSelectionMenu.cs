@@ -20,7 +20,7 @@ namespace BurnWindow
             hub.Open();
             if (TrialVerification.HoverSmoke)
                 StartCoroutine(TrialVerification.StartHoverRace(hub));
-            else if (TrialVerification.GroundSmoke || TrialVerification.CitySmoke)
+            else if (TrialVerification.GroundSmoke || TrialVerification.GroundArcadeSmoke || TrialVerification.CitySmoke)
                 StartCoroutine(TrialVerification.StartGroundRace(hub));
         }
     }

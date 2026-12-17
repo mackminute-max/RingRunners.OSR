@@ -76,10 +76,11 @@ namespace BurnWindow
         internal readonly bool DebrisContact;
         internal readonly bool GateContact;
         internal readonly bool Crashed;
+        internal readonly bool Rejoining;
         internal readonly float RouteProgress;
 
         internal RaceMotion(Vector3 from, Vector3 to, bool terrainContact = false, bool debrisContact = false,
-            bool gateContact = false, bool crashed = false, float routeProgress = float.NaN)
+            bool gateContact = false, bool crashed = false, float routeProgress = float.NaN, bool rejoining = false)
         {
             From = from;
             To = to;
@@ -87,6 +88,7 @@ namespace BurnWindow
             DebrisContact = debrisContact;
             GateContact = gateContact;
             Crashed = crashed;
+            Rejoining = rejoining;
             RouteProgress = routeProgress;
         }
     }
@@ -158,6 +160,7 @@ namespace BurnWindow
         private readonly RaceGate start;
         private readonly float timeLimit;
         private readonly Func<int, Vector3> gridOffset;
+        private readonly bool simulateContacts;
 
         internal bool Armed { get; private set; }
         internal bool Over { get; private set; }
@@ -169,13 +172,15 @@ namespace BurnWindow
         internal ArcadeDifficulty Difficulty { get; }
         internal Entry Player => entries[0];
         internal Entry[] Standings => standings;
+        internal bool RivalActive(int slot) => entries[slot + 1].Active;
 
         internal ArcadeRace(TimedGates playerTiming, IArcadeRival[] rivals, ArcadeDifficulty difficulty,
-            float timeLimit = DefaultTimeLimit, int[] rivalIds = null, Func<int, Vector3> gridOffset = null)
+            float timeLimit = DefaultTimeLimit, int[] rivalIds = null, Func<int, Vector3> gridOffset = null, bool simulateContacts = true)
         {
             this.rivals = rivals;
             this.timeLimit = timeLimit;
             this.gridOffset = gridOffset ?? GridOffset;
+            this.simulateContacts = simulateContacts;
             Difficulty = difficulty;
             start = playerTiming.Gates[0];
             rivalIds ??= DefaultRivals;
@@ -260,7 +265,8 @@ namespace BurnWindow
 
             foreach (Entry entry in entries)
                 entry.Impact = false;
-            ResolveContacts();
+            if (simulateContacts)
+                ResolveContacts();
 
             bool playerCrossed = false;
             Over = true;
@@ -275,9 +281,11 @@ namespace BurnWindow
                 entry.Timing.ObserveTerrain(entry.Motion.TerrainContact);
                 if (entry.Motion.DebrisContact)
                     entry.Timing.AddCollision(debris: true);
-                if (entry.Motion.GateContact)
+                if (entry.Motion.GateContact || (entry.Motion.Crashed && entry.Motion.Rejoining))
                     entry.Timing.AddCollision();
-                bool crossed = !entry.Motion.Crashed && entry.Timing.Step(entry.Motion.From, entry.Motion.To, dt);
+                bool wrecked = entry.Motion.Crashed && !entry.Motion.Rejoining;
+                Vector3 from = entry.Motion.Rejoining ? entry.Motion.To : entry.Motion.From;
+                bool crossed = !wrecked && entry.Timing.Step(from, entry.Motion.To, dt);
                 if (entry.Index == 0)
                     playerCrossed = crossed;
                 else
@@ -291,7 +299,7 @@ namespace BurnWindow
                         rivals[i - 1].OnIncident(incident, RaceTime);
                 }
 
-                entry.Retired = entry.Motion.Crashed || (!entry.Timing.Finished && RaceTime >= timeLimit);
+                entry.Retired = wrecked || (!entry.Timing.Finished && RaceTime >= timeLimit);
                 Over &= !entry.Active;
             }
 
