@@ -10,6 +10,7 @@ namespace BurnWindow
         internal const float GridLane = 2.2f;
         private GroundCourse course;
         private IGroundVehicle vehicle;
+        private GroundSession groundSession;
         private MotorcycleDriving motorcycle;
         private TimedGates timing;
         private ArcadeRace arcade;
@@ -36,6 +37,7 @@ namespace BurnWindow
 
         private void Awake()
         {
+            groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
             if (TrialVerification.GroundHandlingSmoke)
@@ -52,7 +54,7 @@ namespace BurnWindow
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             Transform shell;
             (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact, selected.Paint,
-                useBike ? null : selected.CreateGroundHandlingProfile());
+                useBike ? null : selected.CreateGroundHandlingProfile(), groundSession);
             motorcycle = vehicle as MotorcycleDriving;
             vehicle.Reset(Vector3.zero, Quaternion.identity);
             vehicle.DrawWheels(wheels);
@@ -110,7 +112,7 @@ namespace BurnWindow
 
         internal static (IGroundVehicle Vehicle, Transform Shell, Transform[] Wheels) CreateVehicle(
             Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact,
-            Color? paint = null, GroundHandlingProfile profile = null)
+            Color? paint = null, GroundHandlingProfile profile = null, GroundSession playerSession = null)
         {
             var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
             body.transform.SetParent(parent, false);
@@ -129,13 +131,16 @@ namespace BurnWindow
                 return (new MotorcycleDriving(body, surface, rider), shell, wheels);
             }
 
-            profile ??= GroundHandlingProfile.Club();
+            profile = playerSession?.PlayerProfile(profile) ?? profile ?? GroundHandlingProfile.Club();
             (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint, profile.WheelRadius);
-            return (new GroundDriving(body, surface, profile), model, carWheels);
+            var car = new GroundDriving(body, surface, profile, carWheels);
+            playerSession?.Register(car);
+            return (car, model, carWheels);
         }
 
         private void OnDestroy()
         {
+            groundSession?.End();
             if (previousFixedStep > 0f)
                 Time.fixedDeltaTime = previousFixedStep;
         }
@@ -200,6 +205,11 @@ namespace BurnWindow
         {
             if (handlingCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
+            if (DevPanel.GroundEditorCapturesKeyboard)
+            {
+                input = default;
+                return;
+            }
 
             var pad = TrialInput.Pad;
             bool confirm = Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true;

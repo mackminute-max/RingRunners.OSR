@@ -7,6 +7,7 @@ namespace BurnWindow
     {
         private static readonly Vector3 Spawn = new(0f, .27f, 0f);
         private IGroundVehicle vehicle;
+        private GroundSession groundSession;
         private Camera chase;
         private Transform[] wheels;
         private GroundInput input;
@@ -15,6 +16,7 @@ namespace BurnWindow
 
         private void Awake()
         {
+            groundSession = new GroundSession();
             previousStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
             var course = new ProvingGroundCourse(transform);
@@ -28,7 +30,7 @@ namespace BurnWindow
 
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             (vehicle, _, wheels) = GroundTimeTrial.CreateVehicle(transform, course, false, null, selected.Paint,
-                selected.CreateGroundHandlingProfile());
+                selected.CreateGroundHandlingProfile(), groundSession);
             ResetToStart();
             smoke = TrialVerification.ProvingGroundSmoke;
             if (smoke)
@@ -37,6 +39,7 @@ namespace BurnWindow
 
         private void OnDestroy()
         {
+            groundSession?.End();
             Time.fixedDeltaTime = previousStep;
         }
 
@@ -44,6 +47,11 @@ namespace BurnWindow
         {
             if (DevPanel.BlocksControls || smoke)
                 return;
+            if (DevPanel.GroundEditorCapturesKeyboard)
+            {
+                input = default;
+                return;
+            }
             if (TrialInput.Back && TrialInput.HasMenu)
             {
                 ReturnToHub();
