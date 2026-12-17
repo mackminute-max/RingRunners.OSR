@@ -268,6 +268,7 @@ namespace BurnWindow
         private void BuildHoverActions()
         {
             bool solo = Tab == TitanMode.ModifiedTrial;
+            hoverTrack = UnlockedCourse(hoverTrack);
             RaceEvent race = CourseFor(hoverTrack);
             var track = HoverTracks[race.CourseIndex];
             string scene = track.Scene;
@@ -294,6 +295,7 @@ namespace BurnWindow
             Line(x, y + 135, HoverTracks[race.CourseIndex].Description);
             if (solo)
                 Line(x, y + 170, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
+            DrawNextLockedCourse(x, y + 208, hoverTrack);
         }
 
         private int RouteForRound(int round) => season.schedule[round];
@@ -425,6 +427,8 @@ namespace BurnWindow
 
         private void BuildTrialActions()
         {
+            if (Orbital) orbitalTrial = UnlockedCourse(orbitalTrial);
+            else titanTrial = UnlockedCourse(titanTrial);
             int route = Orbital ? orbitalTrial : titanTrial;
             var titan = new TitanEvent(TitanMode.ModifiedTrial, titanTrial, new TitanBuild(Modified && wing, Modified && controller));
             var orbit = new OrbitalSeasonEvent(TitanMode.ModifiedTrial, orbitalTrial, new OrbitalRaceBuild(Modified && tug, Modified && verniers, 0));
@@ -459,8 +463,27 @@ namespace BurnWindow
 
         private RaceEvent CourseFor(int index) => courses.Find(race => race.CourseIndex == index);
 
-        private int NextCourse(int index) =>
-            courses[(courses.FindIndex(race => race.CourseIndex == index) + 1) % courses.Count].CourseIndex;
+        private int UnlockedCourse(int index)
+        {
+            CareerProfile profile = CareerProfile.Current;
+            return CourseFor(index)?.IsUnlocked(profile) == true ? index :
+                courses.Find(race => race.IsUnlocked(profile)).CourseIndex;
+        }
+
+        private int NextCourse(int index) => FindNextCourse(index, unlocked: true).CourseIndex;
+
+        private RaceEvent FindNextCourse(int index, bool unlocked)
+        {
+            CareerProfile profile = CareerProfile.Current;
+            int start = courses.FindIndex(race => race.CourseIndex == index);
+            for (int offset = 1; offset <= courses.Count; offset++)
+            {
+                RaceEvent race = courses[(start + offset) % courses.Count];
+                if (race.IsUnlocked(profile) == unlocked)
+                    return race;
+            }
+            return null;
+        }
 
         private void BuildCupActions()
         {
@@ -476,6 +499,7 @@ namespace BurnWindow
             for (int i = 0; i < cup.Routes.Length; i++)
             {
                 int leg = i;
+                cup.Routes[leg] = UnlockedCourse(cup.Routes[leg]);
                 Add($"Race {i + 1}   /   {CourseFor(cup.Routes[i]).Name}", () => cup.Routes[leg] = NextCourse(cup.Routes[leg]));
             }
             Add($"AI difficulty   /   {cup.Difficulty}", () => cup.Difficulty = (ArcadeDifficulty)(((int)cup.Difficulty + 1) % 3));
@@ -674,6 +698,7 @@ namespace BurnWindow
                 TitanRoutes.All[id].Description, 14);
             Line(x, y + 132, modifiedBest == null ? "No best for this configuration" :
                 $"Personal best   {TimeText(modifiedBest.OfficialTime)}", 20, RetroConsole.Ivory);
+            DrawNextLockedCourse(x, y + 170, id);
         }
 
         private void DrawCup(float x, float y)
@@ -690,6 +715,14 @@ namespace BurnWindow
             Line(x, y + 126, $"{cup.Difficulty} AI   /   {(Orbital ? cup.OrbitalBuild.Chassis : cup.Build.Chassis)}");
             if (cup.Started)
                 DrawStandings(x, y + 168, cup.Results, cup.RivalIds);
+            DrawNextLockedCourse(x, y + 302, cup.Routes[0]);
+        }
+
+        private void DrawNextLockedCourse(float x, float y, int index)
+        {
+            RaceEvent race = FindNextCourse(index, unlocked: false);
+            if (race != null)
+                Line(x, y, $"{race.Name}   /   LOCKED  /  CAREER LEVEL {race.RequiredLevel}", 14);
         }
 
         private static void DrawStandings(float x, float y, TitanResult[] results, int[] rivalIds = null)

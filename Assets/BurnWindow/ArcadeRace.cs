@@ -166,6 +166,7 @@ namespace BurnWindow
         internal bool Over { get; private set; }
         /// <summary>Set by the race mode so a finished race pays into the career profile; null skips payout.</summary>
         internal Discipline? CareerDiscipline { get; set; }
+        internal RaceEvent CareerEvent { get; set; }
         private bool paid;
         internal float Countdown { get; private set; }
         internal float RaceTime { get; private set; }
@@ -315,7 +316,8 @@ namespace BurnWindow
             if (CareerDiscipline == null || entries.Length < 2)
                 return;
             int position = Array.FindIndex(standings, entry => entry.Index == 0) + 1;
-            CareerProfile.Current.RecordRace(CareerDiscipline.Value, position, Player.Timing.Finished && !Player.Retired, entries.Length);
+            CareerProfile.Current.RecordRace(CareerDiscipline.Value, position,
+                Player.Timing.Finished && !Player.Retired, entries.Length, CareerEvent);
         }
 
         private void ResolveContacts()

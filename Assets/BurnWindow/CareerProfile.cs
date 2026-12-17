@@ -36,10 +36,10 @@ namespace BurnWindow
         internal string Summary => $"{competitorName.ToUpperInvariant()}  #{number:00}   /   LVL {CareerLevel}   /   {credits:N0} CR";
 
         /// <summary>Pays credits and XP for a finished arcade race. Position is 1-based; a DNF pays a small amount.</summary>
-        internal void RecordRace(Discipline discipline, int position, bool finished, int fieldSize)
+        internal void RecordRace(Discipline discipline, int position, bool finished, int fieldSize, RaceEvent raceEvent = null)
         {
-            int baseCredits = 100;
-            int baseXp = 50;
+            int baseCredits = raceEvent?.CreditsReward ?? 100;
+            int baseXp = raceEvent?.XpReward ?? 50;
             if (!finished)
             {
                 baseCredits /= 5;

@@ -27,7 +27,9 @@ namespace BurnWindow
         {
             Time.fixedDeltaTime = 1f / 60f;
             string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            course = new HoverCourse(scene == TrialCourses.Kestrel, scene == TrialCourses.Switchyard);
+            bool kestrel = scene == TrialCourses.Kestrel;
+            bool switchyard = scene == TrialCourses.Switchyard;
+            course = new HoverCourse(kestrel, switchyard);
             timing = new TimedGates(course.Gates, course.LapCount, allowLapSkip: false, alternateGates: course.AlternateGates);
             view = new BreakwaterView(transform, course);
             craft = new HoverFlight(course, DevPanel.Settings);
@@ -41,7 +43,11 @@ namespace BurnWindow
                     new BreakwaterPilot(course, view, rivals[1], difficulty),
                     new BreakwaterPilot(course, view, rivals[2], difficulty)
                 };
-                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset) { CareerDiscipline = Discipline.AntiGrav };
+                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset)
+                {
+                    CareerDiscipline = Discipline.AntiGrav,
+                    CareerEvent = RaceEvent.Find(Discipline.AntiGrav, kestrel ? 1 : switchyard ? 2 : 0)
+                };
             }
             else
                 ghost = new TrialGhost(course.Record, timing, TrialGhost.CreateModel(model), TrialVerification.Folder);
