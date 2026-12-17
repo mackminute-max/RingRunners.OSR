@@ -16,6 +16,7 @@ namespace BurnWindow
         private const string SettingsFile = "controller-tuning.json";
         private const string RecordsFolder = "trial-records";
         private const string ResetMarker = ".profile-reset";
+        internal static string CareerPath => Path.Combine(ProfileFolder, CareerProfile.FileName);
         private static string ProfileFolder => TrialVerification.Folder ?? Application.persistentDataPath;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
@@ -121,6 +122,7 @@ namespace BurnWindow
             TitanEvent.Cup.Cancel();
             OrbitalSeasonEvent.Cup.Cancel();
             TitanHub.ResetSelection();
+            CareerProfile.Reset();
             return true;
         }
 
@@ -139,7 +141,7 @@ namespace BurnWindow
 
         private static IEnumerable<string> SavedFiles(string root)
         {
-            foreach (string name in new[] { SettingsFile, "titan-championship.json", "orbital-championship.json", "combined-championship.json" })
+            foreach (string name in new[] { SettingsFile, "titan-championship.json", "orbital-championship.json", "combined-championship.json", CareerProfile.FileName })
             {
                 foreach (string suffix in new[] { "", ".pending", ".backup", ".lock" })
                 {

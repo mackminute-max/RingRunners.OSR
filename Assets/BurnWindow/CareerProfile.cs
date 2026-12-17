@@ -1,0 +1,109 @@
+using System;
+using System.IO;
+using UnityEngine;
+
+namespace BurnWindow
+{
+    /// <summary>
+    /// Persistent competitor profile v0: identity, career level, one XP pool per discipline and career credits.
+    /// Stored as career-profile.json next to the other saves. Races call RecordRace; the hub header shows Summary.
+    /// </summary>
+    [Serializable]
+    internal sealed class CareerProfile
+    {
+        internal const string FileName = "career-profile.json";
+        private const int XpPerLevel = 200;
+        private const int MaxLevel = 50;
+
+        public string competitorName = "Rookie";
+        public int number = 1;
+        public int colorIndex;
+        public int credits;
+        public int careerXp;
+        public int[] disciplineXp = new int[4];
+        public int races;
+        public int wins;
+
+        private static CareerProfile current;
+
+        internal static CareerProfile Current => current ??= Load();
+
+        internal int CareerLevel => LevelFor(careerXp);
+        internal int DisciplineLevel(Discipline discipline) => LevelFor(disciplineXp[(int)discipline]);
+
+        internal static int LevelFor(int xp) => Mathf.Min(MaxLevel, 1 + Mathf.Max(0, xp) / XpPerLevel);
+
+        internal string Summary => $"{competitorName.ToUpperInvariant()}  #{number:00}   /   LVL {CareerLevel}   /   {credits:N0} CR";
+
+        /// <summary>Pays credits and XP for a finished arcade race. Position is 1-based; a DNF pays a small amount.</summary>
+        internal void RecordRace(Discipline discipline, int position, bool finished, int fieldSize)
+        {
+            int baseCredits = 100;
+            int baseXp = 50;
+            if (!finished)
+            {
+                baseCredits /= 5;
+                baseXp /= 5;
+            }
+            else
+            {
+                // First place pays double, last place pays the base amount.
+                float share = fieldSize <= 1 ? 1f : 1f - (position - 1) / (float)(fieldSize - 1);
+                baseCredits = Mathf.RoundToInt(baseCredits * (1f + share));
+                baseXp = Mathf.RoundToInt(baseXp * (1f + share));
+            }
+
+            EnsureArrays();
+            credits += baseCredits;
+            careerXp += baseXp;
+            disciplineXp[(int)discipline] += baseXp;
+            races++;
+            if (finished && position == 1)
+                wins++;
+            Save();
+        }
+
+        private void EnsureArrays()
+        {
+            if (disciplineXp == null || disciplineXp.Length != 4)
+                Array.Resize(ref disciplineXp, 4);
+        }
+
+        internal static CareerProfile Load()
+        {
+            var profile = new CareerProfile();
+            try
+            {
+                string path = GameProfile.CareerPath;
+                if (File.Exists(path))
+                    JsonUtility.FromJsonOverwrite(File.ReadAllText(path), profile);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException)
+            {
+                Debug.LogWarning($"Could not read the career profile: {error.Message}");
+            }
+            profile.EnsureArrays();
+            return profile;
+        }
+
+        /// <summary>Forget the in-memory copy so the next access reloads (used after Delete all saves).</summary>
+        internal static void Reset() => current = null;
+
+        internal void Save()
+        {
+            try
+            {
+                string path = GameProfile.CareerPath;
+                string pending = path + ".pending";
+                File.WriteAllText(pending, JsonUtility.ToJson(this, true));
+                if (File.Exists(path))
+                    File.Delete(path);
+                File.Move(pending, path);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Could not save the career profile: {error.Message}");
+            }
+        }
+    }
+}
