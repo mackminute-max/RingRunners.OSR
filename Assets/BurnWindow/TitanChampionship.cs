@@ -129,7 +129,6 @@ namespace BurnWindow
     internal static class CombinedCircuit
     {
         private static readonly int[] RouteIds = { 1, 0, 3, 1, 5, 4 };
-        internal const int RoundCount = 6;
         internal static int Route(int round) => RouteIds[round];
         internal static bool IsOrbital(int round) => (round & 1) == 1;
     }
@@ -137,14 +136,14 @@ namespace BurnWindow
     [Serializable]
     internal sealed class TitanSeason
     {
-        internal const int CurrentVersion = 4;
-        internal const int StandardRoundCount = 5;
+        internal const int CurrentVersion = 5;
         [NonSerialized] internal ChampionshipKind Kind;
         public int version = CurrentVersion;
         public int[] rivalIds;
         public int[] schedule;
         public int id = 1;
         public int round;
+        public int seasonLength = SeasonLengths.Short;
         public int credits = 300;
         public int wear;
         public int orbitalWear;
@@ -165,18 +164,31 @@ namespace BurnWindow
         public int acceptedOfferId;
         public bool offerSkipped;
         public int freeServices;
-        public TitanResult[] results = new TitanResult[StandardRoundCount];
+        public TitanResult[] results = new TitanResult[SeasonLengths.Short];
 
         internal bool HasSchedule => schedule?.Length > 0;
         internal bool HasLineup => rivalIds?.Length > 0;
         internal int[] Lineup => HasLineup ? rivalIds : ArcadeRace.DefaultRivals;
-        internal bool HasQualifyingCut => Kind != ChampionshipKind.Antigravity;
+        internal static bool UsesStockRules(ChampionshipKind kind) => kind is ChampionshipKind.Antigravity or ChampionshipKind.Ground;
+        internal bool HasQualifyingCut => !UsesStockRules(Kind);
         internal int[] GridForRound(int roundIndex) => HasQualifyingCut && roundIndex == FinalRound ? QualifiedRivals() : Lineup;
 
         internal int FinalRound => results.Length - 1;
         internal bool IsFinal => round == FinalRound;
         internal bool Closed => round == results.Length || (HasQualifyingCut && IsFinal && Place(FinalRound) == 3);
         internal bool WonTitle => round == results.Length && Place() == 0;
+        internal bool CanSelectLength => round == 0 && !committed;
+
+        internal bool SelectLength(int length)
+        {
+            if (!CanSelectLength || length == seasonLength || !SeasonLengths.IsSupported(length))
+                return false;
+            seasonLength = length;
+            results = new TitanResult[length];
+            schedule = null;
+            return true;
+        }
+
         internal int Wear(bool mixedOrbital) => mixedOrbital ? orbitalWear : wear;
 
         internal void Service(bool mixedOrbital, int condition)
@@ -241,7 +253,7 @@ namespace BurnWindow
             bool target = sponsor == 0 ? player.collisions == 0 && player.missedGates == 0 : result.Place < 3;
             result.sponsorPurse = player.finished && target ? (sponsor == 0 ? 85 : 110) : 0;
             credits += result.basePurse + result.sponsorPurse;
-            if (Kind != ChampionshipKind.Antigravity)
+            if (!UsesStockRules(Kind))
                 Service(mixedOrbital, Mathf.Min(55, Wear(mixedOrbital) + 7 + Mathf.Max(player.collisions * 4, result.hullDamage) + (player.finished ? 0 : 10)));
             reputation += player.finished ? 2 : 1;
             SeasonOffers.Offer offer = AcceptedOffer;
@@ -284,12 +296,13 @@ namespace BurnWindow
             credits = 300;
             committed = branch = wing = controllerOwned = controllerFitted = false;
             orbitalTug = verniersOwned = verniersFitted = false;
-            results = new TitanResult[results.Length];
+            seasonLength = SeasonLengths.Short;
+            results = new TitanResult[seasonLength];
             rivalIds = DrawLineup();
             schedule = null;
         }
 
-        internal int[] DrawLineup() => Kind == ChampionshipKind.Antigravity ?
+        internal int[] DrawLineup() => UsesStockRules(Kind) ?
             (int[])ArcadeRace.DefaultRivals.Clone() : ArcadeRace.DrawRivals();
     }
 
@@ -314,6 +327,7 @@ namespace BurnWindow
                 ChampionshipKind.Orbital => "orbital-championship.json",
                 ChampionshipKind.Combined => "combined-championship.json",
                 ChampionshipKind.Antigravity => HoverSeasonEvent.SaveFile,
+                ChampionshipKind.Ground => GroundSeasonEvent.SaveFile,
                 _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
             path = Path.Combine(Path.GetDirectoryName(careerPath), file);
@@ -329,16 +343,19 @@ namespace BurnWindow
             }
             if (File.Exists(path) || File.Exists(path + ".backup"))
                 throw new IOException("The championship save and its backup could not be read.");
-            return new TitanSeason { Kind = kind, results = new TitanResult[ChampionshipSchedule.RoundCount(kind)] };
+            return new TitanSeason { Kind = kind };
         }
 
         internal bool PrepareSchedule() => Change(season =>
         {
             if (season.HasSchedule)
                 return false;
-            season.schedule = ChampionshipSchedule.Draw(kind, seasonId: season.id);
+            season.schedule = DrawSchedule(season);
             return true;
         });
+
+        private int[] DrawSchedule(TitanSeason season) =>
+            ChampionshipSchedule.Draw(kind, seasonId: season.id, rounds: season.seasonLength);
 
         internal bool Change(Func<TitanSeason, bool> change)
         {
@@ -346,12 +363,13 @@ namespace BurnWindow
             using var lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             TitanSeason data = Read();
             int priorId = data.id;
+            int priorLength = data.seasonLength;
             if (!change(data))
                 return false;
 
-            if (!data.HasSchedule && (data.committed || data.id != priorId))
+            if (!data.HasSchedule && (data.committed || data.id != priorId || data.seasonLength != priorLength))
             {
-                data.schedule = ChampionshipSchedule.Draw(kind, seasonId: data.id);
+                data.schedule = DrawSchedule(data);
                 if (data.committed)
                 {
                     data.route = data.schedule[data.round];
@@ -403,15 +421,19 @@ namespace BurnWindow
             try
             {
                 var season = JsonUtility.FromJson<TitanSeason>(File.ReadAllText(file));
-                int rounds = ChampionshipSchedule.RoundCount(kind);
-                if (season == null || season.version is < 1 or > TitanSeason.CurrentVersion || season.id < 1 || season.round < 0 || season.round > rounds ||
+                if (season == null || season.version is < 1 or > TitanSeason.CurrentVersion)
+                    return null;
+                if (season.version < 5)
+                    season.seasonLength = kind == ChampionshipKind.Combined ? SeasonLengths.Sprint : SeasonLengths.Short;
+                int rounds = season.seasonLength;
+                if (!SeasonLengths.IsSupported(rounds) || season.id < 1 || season.round < 0 || season.round > rounds ||
                     season.results?.Length != rounds || season.credits < 0 || season.wear is < 0 or > 55 || season.orbitalWear is < 0 or > 55)
                     return null;
                 season.Kind = kind;
                 bool underway = season.round > 0 || season.committed;
                 if (season.version < 4 && underway)
                 {
-                    if (kind == ChampionshipKind.Antigravity)
+                    if (TitanSeason.UsesStockRules(kind))
                         return null;
                     season.schedule = ChampionshipSchedule.Legacy(kind);
                 }
@@ -501,6 +523,38 @@ namespace BurnWindow
 
         internal bool Settle(TitanResult result) =>
             new TitanSeasonStore(ChampionshipKind.Antigravity).Settle(Season, Round, Route, false, result);
+    }
+
+    internal sealed class GroundSeasonEvent
+    {
+        internal const string SaveFile = "ground-championship.json";
+        internal static readonly (string Scene, int CourseIndex)[] Courses =
+        {
+            (TrialCourses.CopperRidge, 0)
+        };
+        internal static GroundSeasonEvent Pending;
+
+        internal readonly int Season;
+        internal readonly int Round;
+        internal readonly int Route;
+        internal readonly int[] RivalIds;
+
+        internal GroundSeasonEvent(TitanSeason season)
+        {
+            Season = season.id;
+            Round = season.round;
+            Route = season.route;
+            RivalIds = season.GridForRound(Round);
+        }
+
+        internal void Launch(ArcadeDifficulty difficulty)
+        {
+            Pending = this;
+            RaceLaunch.Load(Courses[Route].Scene, RaceMode.Arcade, difficulty);
+        }
+
+        internal bool Settle(TitanResult result) =>
+            new TitanSeasonStore(ChampionshipKind.Ground).Settle(Season, Round, Route, false, result);
     }
 
     internal sealed class TitanEvent

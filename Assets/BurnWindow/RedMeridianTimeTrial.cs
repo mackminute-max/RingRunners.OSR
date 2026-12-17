@@ -389,7 +389,7 @@ namespace BurnWindow
                 seasonEvent.Round == (seasonEvent.Combined ? 1 : 0) && timing.Next == 2 && craft.ImpactDamage == 0;
             if (!verifyCrash && view.Debris != null)
                 target = view.Debris.Avoid(timing.NextPhysicalGate, craft.Position, target, smokeRecovering);
-            bool combinedQualifier = orbitalSmoke && seasonEvent.Combined && seasonEvent.Round < CombinedCircuit.RoundCount - 1;
+            bool combinedQualifier = orbitalSmoke && seasonEvent.Combined && !seasonEvent.Final;
             translation = ShuttleRival.Guide(craft, gate, target, combinedQualifier && !verifyCrash ? speed + 1.5f : speed);
             if (course.Laps > 1)
             {

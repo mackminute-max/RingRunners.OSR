@@ -19,7 +19,9 @@ namespace BurnWindow
             var hub = host.AddComponent<TitanHub>();
             hub.Open();
             if (TitanVerification.AntigravityActive)
-                StartCoroutine(TrialVerification.StartHoverChampionship());
+                StartCoroutine(TrialVerification.StartStockChampionship(ChampionshipKind.Antigravity));
+            else if (TrialVerification.GroundChampionshipSmoke)
+                StartCoroutine(TrialVerification.StartStockChampionship(ChampionshipKind.Ground));
             else if (TrialVerification.HoverSmoke)
                 StartCoroutine(TrialVerification.StartHoverRace(hub));
             else if (TrialVerification.GroundSmoke || TrialVerification.GroundArcadeSmoke || TrialVerification.CitySmoke)
