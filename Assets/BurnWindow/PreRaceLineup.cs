@@ -85,7 +85,7 @@ namespace BurnWindow
             float textX = card.x + 224;
             Color accent = player ? RetroConsole.Amber : ArcadeRace.Colors[pilot];
             Title(new Rect(textX, card.y + 14, 253, 29), ArcadeRace.Names[pilot], 23, accent);
-            string model = player ? craft : orbital ? "R-47 INSPECTION SHUTTLE" : "TR-7 SURVEY ROTORCRAFT";
+            string model = player ? craft : orbital ? "CRIUS U-12 DOCKHAND" : "STRATOS S-4 KESTREL";
             Label(new Rect(textX, card.y + 50, 253, 22), model, 16, RetroConsole.Ivory);
             if (!player)
             {

@@ -540,8 +540,8 @@ namespace BurnWindow
                 if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], (int)Tab == i) && !DevPanel.BlocksControls)
                     SelectPage((TitanMode)i, Kind);
             string[] disciplines = Tab == TitanMode.ModifiedTrial
-                ? new[] { "Titan", "Saturn's rings", "Antigravity", "Ground" }
-                : new[] { "Titan", "Saturn's rings", Tab == TitanMode.Championship ? "Combined circuit" : "Antigravity" };
+                ? new[] { "Atmospheric", "Orbital", "Anti-Grav", "Ground" }
+                : new[] { "Atmospheric", "Orbital", Tab == TitanMode.Championship ? "Combined circuit" : "Anti-Grav" };
             float buttonWidth = 498f / disciplines.Length;
             for (int i = 0; i < disciplines.Length; i++)
                 if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)

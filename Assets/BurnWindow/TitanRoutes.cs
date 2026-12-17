@@ -130,7 +130,7 @@ namespace BurnWindow
             Wear = wear;
         }
 
-        internal string Chassis => Wing ? "WC-9 WING COURIER" : "TR-7 SURVEY ROTORCRAFT";
+        internal string Chassis => Wing ? "WC-9 WING COURIER" : "STRATOS S-4 KESTREL";
         internal float SpeedScale => (Wing ? 1.12f : 1f) * (1f - Wear * .0022f);
         internal float TurnScale => Wing ? .79f : 1f;
         internal float ClimbScale => Wing ? .82f : 1f;
