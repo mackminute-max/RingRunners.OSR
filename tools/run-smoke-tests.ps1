@@ -25,8 +25,8 @@ $Flags = @(
     "-titan-circuit-smoke", "-titan-solo-smoke",
     "-orbital-championship-smoke", "-orbital-cup-smoke", "-orbital-modified-smoke", "-orbital-impact-smoke",
     "-orbital-circuit-smoke", "-orbital-solo-smoke",
-    "-combined-championship-smoke", "-mixed-schedule-smoke",
-    "-copper-ridge-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
+    "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
+    "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke"
 )
@@ -43,10 +43,20 @@ $logDir = Join-Path $PSScriptRoot "smoke-logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $results = @()
 foreach ($flag in $Flags) {
-    $log = Join-Path $logDir ($flag.TrimStart("-") + ".log")
+    $log = Join-Path $logDir (($flag -replace "\s.*$","").TrimStart("-") + ".log")
+    $extra = @()
+    if ($flag -eq "-trial-menu-smoke") {
+        # Needs both course records saved by earlier sessions in one shared folder.
+        $shared = Join-Path ([IO.Path]::GetTempPath()) ("BurnWindowVerification\menu-" + [guid]::NewGuid().ToString("N"))
+        foreach ($seed in "-blackshore-smoke", "-red-meridian-smoke") {
+            $sp = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-logFile", "`"$(Join-Path $logDir ('seed' + $seed + '.log'))`"", $seed, "-trial-verification-folder", "`"$shared`"") -PassThru
+            if (-not $sp.WaitForExit($TimeoutSeconds * 1000)) { $sp.Kill() }
+        }
+        $extra = @("-trial-verification-folder", "`"$shared`"")
+    }
     Write-Host "Running $flag ..." -NoNewline
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-logFile", "`"$log`"", $flag) -PassThru
+    $p = Start-Process -FilePath $Exe -ArgumentList (@("-batchmode", "-logFile", "`"$log`"") + ($flag -split "\s+") + $extra) -PassThru
     if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
         $p.Kill(); $status = "TIMEOUT"
     } elseif ($p.ExitCode -eq 0) { $status = "PASS" } else { $status = "FAIL ($($p.ExitCode))" }
