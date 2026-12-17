@@ -39,6 +39,8 @@ namespace BurnWindow
         private readonly List<RaceEvent> courses = new();
         private TitanSeasonStore store;
         private TitanSeason season;
+        private bool reviewingSeasonOffers;
+        private SeasonOffers.Offer[] roundOffers;
         private int row;
         private int raceRow;
         private CareerSection? careerSection;
@@ -113,6 +115,7 @@ namespace BurnWindow
             };
             Kind = available ? kind : ChampionshipKind.Titan;
             store = new TitanSeasonStore(orbital: Orbital, combined: Combined);
+            reviewingSeasonOffers = false;
             row = 0;
             branch = false;
             message = null;
@@ -422,11 +425,13 @@ namespace BurnWindow
         {
             if (season == null)
             {
+                reviewingSeasonOffers = false;
                 Add("Reload championship", Reload);
                 return;
             }
             if (season.Closed)
             {
+                reviewingSeasonOffers = false;
                 Add("Enter a new stock-budget season", () => Change(save =>
                 {
                     if (!save.Closed) return false;
@@ -435,9 +440,16 @@ namespace BurnWindow
                 }));
                 return;
             }
+            if (reviewingSeasonOffers)
+            {
+                BuildSeasonOfferActions();
+                return;
+            }
             if (season.committed)
             {
                 Add("Resume committed race", LaunchSeason);
+                if (season.AcceptedOffer != null)
+                    AddSeasonOffersAction();
                 return;
             }
 
@@ -457,14 +469,12 @@ namespace BurnWindow
 
             bool separate = MixedOrbital;
             int wear = season.Wear(separate);
-            Add("Full service   /   90 credits", () => Change(save =>
-            {
-                if (save.committed || save.Closed || save.credits < TitanSeason.ServicePrice || save.Wear(separate) == 0)
-                    return false;
-                save.credits -= TitanSeason.ServicePrice;
-                save.Service(separate, 0);
-                return true;
-            }), wear > 0 && season.credits >= TitanSeason.ServicePrice);
+            int servicePrice = season.FullServicePrice;
+            int expectedSeason = season.id;
+            int expectedRound = season.round;
+            Add(servicePrice == 0 ? "Full service   /   free with workshop voucher" : $"Full service   /   {servicePrice} credits",
+                () => Change(save => save.id == expectedSeason && save.round == expectedRound && save.FullService(separate)),
+                wear > 0 && season.credits >= servicePrice);
             Add("Free service   /   reduce wear to 25%", () => Change(save =>
             {
                 if (save.committed || save.Closed || save.Wear(separate) <= 25) return false;
@@ -506,6 +516,50 @@ namespace BurnWindow
                 }
                 return true;
             }), season.ControllerLicensed && (owned || season.credits >= TitanSeason.ControllerPrice));
+            AddSeasonOffersAction();
+        }
+
+        private void AddSeasonOffersAction()
+        {
+            SeasonOffers.Offer accepted = season.AcceptedOffer;
+            string label = accepted != null ? $"Offer accepted   /   {accepted.Label}" :
+                season.offerSkipped ? "Round offers   /   skipped" : "Review round offers";
+            Add(label, () =>
+            {
+                reviewingSeasonOffers = true;
+                row = 0;
+            });
+        }
+
+        private void BuildSeasonOfferActions()
+        {
+            Add("Back to championship", () => reviewingSeasonOffers = false);
+            roundOffers = Array.Empty<SeasonOffers.Offer>();
+            SeasonOffers.Offer accepted = season.AcceptedOffer;
+            if (accepted != null)
+            {
+                Add($"Accepted   /   {accepted.Label}", null, false);
+                return;
+            }
+            if (season.offerSkipped || season.committed)
+            {
+                Add("Round offers skipped", null, false);
+                return;
+            }
+
+            int expectedSeason = season.id;
+            int expectedRound = season.round;
+            void Choose(int offerId)
+            {
+                Change(save => save.id == expectedSeason && save.round == expectedRound && save.ChooseOffer(offerId));
+                if (message == null)
+                    row = 0;
+            }
+
+            roundOffers = SeasonOffers.Draw(expectedSeason, expectedRound);
+            foreach (SeasonOffers.Offer offer in roundOffers)
+                Add($"Accept   /   {offer.Label}", () => Choose(offer.Id));
+            Add("Skip round offers", () => Choose(SeasonOffers.NoOffer));
         }
 
         private void LaunchSeason()
@@ -814,8 +868,9 @@ namespace BurnWindow
         {
             RetroConsole.Panel(new Rect(x, y + 127, 482, 372), strong: true);
             RetroConsole.Panel(new Rect(x + 498, y + 127, 512, 372), strong: true);
+            float actionStep = actions.Count > 8 ? 38 : 40;
             for (int i = 0; i < actions.Count; i++)
-                if (DrawAction(i, new Rect(x + 16, y + 145 + i * 40, 450, 32)))
+                if (DrawAction(i, new Rect(x + 16, y + 145 + i * actionStep, 450, 32)))
                     return true;
 
             if (careerSection == CareerSection.Competitor)
@@ -826,7 +881,11 @@ namespace BurnWindow
             }
             else if (Ground) DrawGroundEvent(x + 518, y + 141);
             else if (Antigravity) DrawHoverEvent(x + 518, y + 141);
-            else if (Tab == TitanMode.Championship) DrawSeason(x + 518, y + 141);
+            else if (Tab == TitanMode.Championship)
+            {
+                if (reviewingSeasonOffers) DrawSeasonOffers(x + 518, y + 141);
+                else DrawSeason(x + 518, y + 141);
+            }
             else if (Tab == TitanMode.ModifiedTrial) DrawTrial(x + 518, y + 141);
             else DrawCup(x + 518, y + 141);
             return false;
@@ -848,6 +907,24 @@ namespace BurnWindow
 
         private string SponsorName(int sponsor) => Combined ? (sponsor == 0 ? "Interworld Survey" : "RingRunners Relay") :
             Orbital ? (sponsor == 0 ? "Ring Survey" : "Saturn Relay") : (sponsor == 0 ? "Shoreline Survey" : "Titan Relay");
+
+        private void DrawSeasonOffers(float x, float y)
+        {
+            string heading = season.IsFinal ? "FINAL ROUND OFFERS" : $"ROUND {season.round + 1} OFFERS";
+            Title(new Rect(x, y, 472, 26), heading, 23, RetroConsole.Amber);
+            SeasonOffers.Offer accepted = season.AcceptedOffer;
+            if (accepted != null)
+                Line(x, y + 48, accepted.Description);
+            else
+            {
+                for (int i = 0; i < roundOffers.Length; i++)
+                {
+                    SeasonOffers.Offer offer = roundOffers[i];
+                    Line(x, y + 48 + i * 65, offer.Label, 18, RetroConsole.Ivory);
+                    Line(x, y + 73 + i * 65, offer.Description);
+                }
+            }
+        }
 
         private void DrawSeason(float x, float y)
         {
@@ -887,6 +964,8 @@ namespace BurnWindow
                 if (season.payoutCredits > 0)
                     Line(x, y + 90, $"SEASON PAYOUT  +{season.payoutCredits:N0} CR  +{season.payoutXp:N0} XP", 17, RetroConsole.Amber);
                 Line(x, y + 118, "Workshop licenses carry into your next entry.");
+                if (season.freeServices > 0)
+                    Line(x, y + 143, $"Free full services available   /   {season.freeServices}", 14);
             }
             Line(x, y + 173, "STANDINGS   /   TOP THREE ADVANCE", 14, RetroConsole.Amber);
             if (season.HasLineup)
