@@ -138,6 +138,7 @@ namespace BurnWindow
     internal sealed class TitanSeason
     {
         internal const int CurrentVersion = 4;
+        internal const int StandardRoundCount = 5;
         public int version = CurrentVersion;
         public int[] rivalIds;
         public int[] schedule;
@@ -160,7 +161,10 @@ namespace BurnWindow
         public int titles;
         public int payoutCredits;
         public int payoutXp;
-        public TitanResult[] results = new TitanResult[5];
+        public int acceptedOfferId;
+        public bool offerSkipped;
+        public int freeServices;
+        public TitanResult[] results = new TitanResult[StandardRoundCount];
 
         internal bool HasSchedule => schedule?.Length > 0;
         internal bool HasLineup => rivalIds?.Length > 0;
@@ -185,6 +189,31 @@ namespace BurnWindow
         internal bool ControllerLicensed => reputation >= 2;
         internal const int ServicePrice = 90;
         internal const int ControllerPrice = 240;
+        internal int FullServicePrice => freeServices > 0 ? 0 : ServicePrice;
+
+        internal bool FullService(bool mixedOrbital)
+        {
+            if (committed || Closed || credits < FullServicePrice || Wear(mixedOrbital) == 0)
+                return false;
+            credits -= FullServicePrice;
+            if (freeServices > 0)
+                freeServices--;
+            Service(mixedOrbital, 0);
+            return true;
+        }
+
+        internal SeasonOffers.Offer AcceptedOffer => SeasonOffers.Find(acceptedOfferId);
+
+        internal bool ChooseOffer(int offerId)
+        {
+            if (committed || Closed || acceptedOfferId != SeasonOffers.NoOffer || offerSkipped)
+                return false;
+            if (offerId != SeasonOffers.NoOffer && !Array.Exists(SeasonOffers.Draw(id, round), offer => offer.Id == offerId))
+                return false;
+            acceptedOfferId = offerId;
+            offerSkipped = offerId == SeasonOffers.NoOffer;
+            return true;
+        }
 
         internal int[] QualifiedRivals()
         {
@@ -211,6 +240,19 @@ namespace BurnWindow
             credits += result.basePurse + result.sponsorPurse;
             Service(mixedOrbital, Mathf.Min(55, Wear(mixedOrbital) + 7 + Mathf.Max(player.collisions * 4, result.hullDamage) + (player.finished ? 0 : 10)));
             reputation += player.finished ? 2 : 1;
+            SeasonOffers.Offer offer = AcceptedOffer;
+            if (offer != null)
+            {
+                if (player.finished)
+                {
+                    if (player.collisions == 0)
+                        credits += offer.CleanFinishCredits;
+                    reputation += offer.FinishReputation;
+                }
+                freeServices += offer.FreeServices;
+            }
+            acceptedOfferId = SeasonOffers.NoOffer;
+            offerSkipped = false;
             results[round++] = result;
             if (Closed)
             {
@@ -232,6 +274,8 @@ namespace BurnWindow
             id++;
             round = wear = orbitalWear = sponsor = 0;
             payoutCredits = payoutXp = 0;
+            acceptedOfferId = SeasonOffers.NoOffer;
+            offerSkipped = false;
             route = -1;
             credits = 300;
             committed = branch = wing = controllerOwned = controllerFitted = false;

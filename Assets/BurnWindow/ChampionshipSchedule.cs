@@ -10,7 +10,7 @@ namespace BurnWindow
         internal static bool OrbitalLeg(ChampionshipKind kind, int round) =>
             kind == ChampionshipKind.Orbital || (kind == ChampionshipKind.Combined && CombinedCircuit.IsOrbital(round));
 
-        internal static int RoundCount(ChampionshipKind kind) => kind == ChampionshipKind.Combined ? CombinedCircuit.RoundCount : 5;
+        internal static int RoundCount(ChampionshipKind kind) => kind == ChampionshipKind.Combined ? CombinedCircuit.RoundCount : TitanSeason.StandardRoundCount;
 
         internal static int[] Legacy(ChampionshipKind kind) => Enumerable.Range(0, RoundCount(kind)).Select(round => kind switch
         {
@@ -23,7 +23,7 @@ namespace BurnWindow
         {
             random ??= Random;
             if (kind != ChampionshipKind.Combined)
-                return DrawDiscipline(kind == ChampionshipKind.Orbital, 5, 2, random);
+                return DrawDiscipline(kind == ChampionshipKind.Orbital, RoundCount(kind), 2, random);
 
             int[] titan = DrawDiscipline(false, 3, random.Next(1, 3), random);
             int[] orbital = DrawDiscipline(true, 3, random.Next(1, 3), random);
