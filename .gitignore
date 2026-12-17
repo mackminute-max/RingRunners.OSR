@@ -38,3 +38,4 @@ crashlytics-build.properties
 *.aab
 *.unitypackage
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+tools/smoke-logs/
