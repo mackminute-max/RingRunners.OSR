@@ -437,6 +437,17 @@ namespace BurnWindow
             }
         }
 
+        /// <summary>Deletes every saved file and reloads defaults; used by the main menu's Delete all saves.</summary>
+        internal static bool DeleteAllSaves()
+        {
+            if (!GameProfile.DeleteSavedGame())
+                return false;
+            Settings = new ControllerTuning();
+            AudioListener.volume = Settings.MasterVolume;
+            ApplyDisplay();
+            return true;
+        }
+
         private void ResetSavedGame()
         {
             confirmingReset = false;
