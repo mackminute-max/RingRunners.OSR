@@ -35,7 +35,7 @@ Also built: 5-round championship with schedule draw, credits, wear, service, spo
 - UI colour palette and CRT treatment; it matches the current RetroConsole look.
 
 **Adapt**
-- Existing craft become catalog entries rather than being replaced: TR-7 = Atmospheric gate racer, R-47 = Orbital utility shuttle (sits beside the U-12 Dockhand), BW-01 = Production Repulsor (close to the VR-80 Skimmer), CR-04 = Ground Street & Club.
+- Existing craft are renamed to first-wave catalog models (decided 2026-12-17). Proposed mapping: TR-7 -> Stratos S-4 Kestrel (Atmospheric, Light Gate Racer); R-47 -> Crius U-12 Dockhand (Orbital, Utility Shuttle); BW-01 Harbor Skimmer -> Van Rijn VR-80 Skimmer (Anti-Grav, Production Repulsor); CR-04 Club Racer -> Vanden V-240 Club (Ground, Street & Club). MR-12 motorcycle stays as one of several Ground vehicle types (no catalog match yet).
 - Existing courses get venues: Titan routes sit under Shangri-La / Kraken Harbour; ring routes under Cassini / Ringward; Vesper Dome becomes the seed of a Huygens City street circuit (vision's "Huygens Metroplex").
 - "Cassini Crossing" vs "Cassini Cross": change display names only; keep record and save IDs so best times survive.
 - Course and vehicle catalogs (40 vehicles, 36 courses): a menu to pick from, not a quota.
@@ -46,7 +46,7 @@ Also built: 5-round championship with schedule draw, credits, wear, service, spo
 - Active abilities, rotating market, Development Points, sponsor catalogue of 49 brands, team/competitor rosters as characters.
 - Outer System Grand Tour.
 - USR art pass, portraits, liveries, final logo. Look and sound come after systems settle.
-- Motorcycle and city free roam: they work, so keep them, but no new work until Ground racing has rivals.
+- Motorcycle stays as one Ground vehicle type among several. Vesper Dome stays as the placeholder for Huygens City (free roam and street circuits) until Huygens is built.
 
 **Drop**
 - Mars (from the old Burn Window brief); the package and Mack both put the game at Titan and Saturn.
@@ -106,10 +106,11 @@ Per working rules: one pending-changes list tagged by area, built together on Ma
 | 1 | Repo | Turn `E:\BurnWindow` into a git clone of RingRunners.OSR (Mack follows numbered steps; nothing in the game changes) | PC edits and GitHub drift apart otherwise | S |
 | 2 | Tests | `tools/run-smoke-tests` script: runs every `-*-smoke` flag on a build, prints a pass/fail table | Reusable check before each merge | S |
 | 3 | Playtest | Baseline notes per discipline from Mack's playtest (short form to fill in) | Sets what to protect and what to fix | S |
-| 4 | Menus | Display names to vision terms: Atmospheric, Orbital, Anti-Grav, Ground; "Cassini Crossing" shown as "Cassini Cross"; record IDs unchanged | One vocabulary everywhere | S |
+| 4 | Menus | Vision terms: Atmospheric, Orbital, Anti-Grav, Ground; "Cassini Crossing" -> "Cassini Cross"; craft renamed to catalog models (see section 2). Record IDs may change (save compatibility not needed) | One vocabulary everywhere | S |
 | 5 | Events | `RaceEvent` definition + catalog wrapping all current courses (discipline, class E-S, tier T0-T4, format, laps, venue); hub reads it | Base for career, seasons and content | M |
 | 6 | Ground | AI rivals on Copper Ridge using the existing `IArcadeRival` pattern; Arcade race mode for Ground | Ground is the only discipline with no racing | M |
 | 7 | HUD | Orbital HUD: one left panel (race + standings), shuttle info bottom right, remove gear, fix clipping and gate count | Already approved direction | S |
+| 8a | Saves | "Delete all saves" in the main menu (exists today only inside the dev panel) | Requested by Mack for the next build | S |
 | 8 | Career | Competitor profile v0 (name, number, colours, career level, 4 discipline XP, credits), saved; races award XP and credits; shown in hub header | First step of the career spine | M |
 
 **Order:** 1, 2, 3 first (no gameplay change), then 4 and 7 (small), then 5, then 6 and 8 (both build on 5).
@@ -119,11 +120,11 @@ Per working rules: one pending-changes list tagged by area, built together on Ma
 ## 5. Open questions for Mack
 
 1. ~~Earth introduction~~ **Decided:** career starts on Titan; Earth parked as a possible later prologue.
-2. **Motorcycle:** keep as a Ground side vehicle, or retire it? Plan assumes keep, no new work.
-3. **Vesper Dome:** OK to turn the free-roam city into Huygens City street circuits later?
-4. **Craft names:** keep TR-7 / R-47 / BW-01 / CR-04 as their own models in the catalog (recommended), or rename them to first-wave catalog models?
+2. **Decided:** keep the motorcycle as one of several Ground vehicle types.
+3. **Decided:** Vesper Dome is the placeholder for Huygens City free roam and street circuits until Huygens is built.
+4. **Decided:** rename the craft to catalog models (mapping in section 2; Mack can adjust).
 
 ## 6. Risks
 - All content is in code: every new course or vehicle costs programming until item 5 and Phase 4 move content to data.
 - IMGUI menus will get crowded as career screens arrive; fine through Phase 2, revisit in Phase 5.
-- Save compatibility: renames must keep record IDs; profile and season saves need version numbers (the season save already has one).
+- Save compatibility is not a concern for now (Mack, 2026-12-17); old saves can be wiped with Delete all saves.
