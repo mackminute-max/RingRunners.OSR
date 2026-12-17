@@ -30,7 +30,7 @@ $Flags = @(
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
     "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
-    "-ground-handling-smoke",
+    "-ground-handling-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke"
 )

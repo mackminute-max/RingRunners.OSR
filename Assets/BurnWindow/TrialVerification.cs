@@ -33,7 +33,7 @@ namespace BurnWindow
                          TitanVerification.AntigravityActive || GroundChampionshipSmoke ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") ||
-                         HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundArcadeSmoke || CitySmoke)
+                         HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundArcadeSmoke || CitySmoke || ProvingGroundSmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
             }
@@ -53,6 +53,7 @@ namespace BurnWindow
         internal static bool HoverSmoke => KestrelSmoke || SwitchyardSmoke || Has("-breakwater-trial-smoke") || Has("-breakwater-arcade-smoke");
 
         internal static bool CitySmoke => Has("-vesper-city-smoke") || Has("-vesper-bike-smoke");
+        internal static bool ProvingGroundSmoke => Has("-proving-ground-smoke");
         internal static bool GroundRollSmoke => Has("-copper-ridge-roll-smoke");
         internal static bool MotorcycleDynamicsSmoke => Has("-copper-ridge-bike-dynamics");
         internal static bool MotorcycleSmoke => Has("-copper-ridge-bike-smoke") || MotorcycleDynamicsSmoke;
@@ -85,8 +86,11 @@ namespace BurnWindow
                 }
                 yield return PressButton(pad, GamepadButton.DpadUp);
             }
-            string destination = CitySmoke ? TrialCourses.VesperDome : TrialCourses.CopperRidge;
-            if (CitySmoke)
+            string destination = ProvingGroundSmoke ? TrialCourses.ProvingGround :
+                CitySmoke ? TrialCourses.VesperDome : TrialCourses.CopperRidge;
+            if (ProvingGroundSmoke)
+                yield return PressButton(pad, GamepadButton.DpadDown, 4);
+            else if (CitySmoke)
                 yield return PressButton(pad, GamepadButton.DpadDown, 2);
             else if (GroundArcadeSmoke)
             {

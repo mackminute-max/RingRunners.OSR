@@ -381,6 +381,7 @@ namespace BurnWindow
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
             Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade), !GroundMotorcycle);
+            Add("Proving ground", () => RaceLaunch.Load(TrialCourses.ProvingGround, RaceMode.TimeTrial), !GroundMotorcycle);
             string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }

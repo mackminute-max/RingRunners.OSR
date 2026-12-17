@@ -215,7 +215,7 @@ namespace BurnWindow
                 Launch();
         }
 
-        internal static GroundInput ReadControls(bool riding)
+        internal static GroundInput ReadControls(bool riding, KeyCode reverseKey = KeyCode.R)
         {
             var pad = TrialInput.Pad;
             float keyboard = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
@@ -229,7 +229,7 @@ namespace BurnWindow
                 Throttle = Input.GetKey(KeyCode.W) ? 1f : pad?.rightTrigger.ReadValue() ?? 0f,
                 Brake = Input.GetKey(KeyCode.S) ? 1f : pad?.leftTrigger.ReadValue() ?? 0f,
                 Handbrake = Input.GetKey(KeyCode.Space) || pad?.rightShoulder.isPressed == true,
-                Reverse = !riding && (Input.GetKey(KeyCode.R) || pad?.leftShoulder.isPressed == true),
+                Reverse = !riding && (Input.GetKey(reverseKey) || pad?.leftShoulder.isPressed == true),
                 RiderWeight = riding ? TrialInput.Blend(pitchKeys,
                     GroundAxis(pad?.rightStick.y.ReadUnprocessedValue() ?? 0f, tuning.Get(GroundChannel.WeightDeadzone))) : 0f
             };
