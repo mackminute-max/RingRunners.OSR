@@ -27,11 +27,13 @@ namespace BurnWindow
         private static bool tug = true;
         private static bool verniers = true;
 
-        private readonly List<(string Label, bool Enabled, Action Select)> actions = new();
+        private readonly List<(string Label, bool Enabled, Action Select, Action Previous)> actions = new();
         private readonly List<RaceEvent> courses = new();
         private TitanSeasonStore store;
         private TitanSeason season;
         private int row;
+        private int raceRow;
+        private bool competitorOpen;
         private bool branch;
         private string message;
         private bool confirmingDelete;
@@ -81,6 +83,7 @@ namespace BurnWindow
 
         internal void SelectPage(TitanMode mode, ChampionshipKind kind)
         {
+            competitorOpen = false;
             Tab = mode;
             bool available = kind switch
             {
@@ -106,6 +109,16 @@ namespace BurnWindow
                     ChampionshipKind.Ground => Discipline.Ground,
                     _ => Discipline.Atmospheric
                 }));
+            RebuildActions();
+        }
+
+        private void ToggleCompetitor()
+        {
+            if (!competitorOpen)
+                raceRow = row;
+            competitorOpen = !competitorOpen;
+            row = competitorOpen ? 0 : raceRow;
+            confirmingDelete = false;
             RebuildActions();
         }
 
@@ -170,39 +183,54 @@ namespace BurnWindow
                 return;
             }
 
+            if (Input.GetKeyDown(KeyCode.F2) || pad?.buttonNorth.wasPressedThisFrame == true)
+            {
+                ToggleCompetitor();
+                return;
+            }
+
             int page = (Input.GetKeyDown(KeyCode.PageDown) || pad?.rightShoulder.wasPressedThisFrame == true ? 1 : 0) -
                 (Input.GetKeyDown(KeyCode.PageUp) || pad?.leftShoulder.wasPressedThisFrame == true ? 1 : 0);
             if (page != 0)
                 SelectPage((TitanMode)(((int)Tab + page + 3) % 3), Kind);
 
-            int discipline = (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true ? 1 : 0) -
+            int direction = (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true ? 1 : 0) -
                 (Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true ? 1 : 0);
-            if (discipline != 0)
+            if (!competitorOpen && direction != 0)
             {
                 int index = Ground ? 3 : Kind == ChampionshipKind.Titan ? 0 : Kind == ChampionshipKind.Orbital ? 1 : 2;
                 int count = Tab == TitanMode.ModifiedTrial ? 4 : 3;
-                SelectPage(Tab, DisciplineAt((index + discipline + count) % count));
+                SelectPage(Tab, DisciplineAt((index + direction + count) % count));
             }
             int move = (Input.GetKeyDown(KeyCode.DownArrow) || pad?.dpad.down.wasPressedThisFrame == true ? 1 : 0) -
                 (Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0);
             row = Mathf.Clamp(row + move, 0, actions.Count - 1);
-            if ((Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true) && actions[row].Enabled)
+            if (competitorOpen && direction != 0)
+                InvokeAction(row, previous: direction < 0);
+            else if ((Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true) && actions[row].Enabled)
                 InvokeAction(row);
         }
 
-        private void InvokeAction(int index)
+        private void InvokeAction(int index, bool previous = false)
         {
             if (index != actions.Count - 1)
                 confirmingDelete = false;
-            actions[index].Select();
+            Action select = previous ? actions[index].Previous : actions[index].Select;
+            select?.Invoke();
             RebuildActions();
         }
 
-        private void Add(string label, Action action, bool enabled = true) => actions.Add((label, enabled, action));
+        private void Add(string label, Action action, bool enabled = true, Action previous = null) =>
+            actions.Add((label, enabled, action, previous));
 
         private void RebuildActions()
         {
             actions.Clear();
+            if (competitorOpen)
+            {
+                BuildCompetitorActions();
+                return;
+            }
             if (Ground)
                 BuildGroundActions();
             else if (Antigravity)
@@ -216,6 +244,17 @@ namespace BurnWindow
             Add(confirmingDelete ? "Delete all saves   /   PRESS AGAIN TO ERASE" : "Delete all saves", DeleteAllSaves);
             row = Mathf.Clamp(row, 0, actions.Count - 1);
         }
+
+        private void BuildCompetitorActions()
+        {
+            CareerProfile profile = CareerProfile.Current;
+            AddCompetitorOption($"Name   /   {profile.competitorName}", profile.CycleName);
+            AddCompetitorOption($"Number   /   #{profile.number:00}", profile.CycleNumber);
+            AddCompetitorOption($"Colour   /   {CareerProfile.Palette[profile.colorIndex].Name}", profile.CycleColour);
+        }
+
+        private void AddCompetitorOption(string label, Action<int> cycle) =>
+            Add(label, () => cycle(1), previous: () => cycle(-1));
 
         // Two presses on the last row: the first arms it, the second erases records, settings and season.
         private void DeleteAllSaves()
@@ -595,17 +634,22 @@ namespace BurnWindow
 
             Title(new Rect(x, y + 1, 740, 65), GameProfile.Title, 44, RetroConsole.Ivory);
             Label(new Rect(x + 518, y + 40, 492, 26), CareerProfile.Current.Summary, 15, RetroConsole.Amber);
+            if (RetroConsole.Button(new Rect(x + 815, y + 3, 195, 34), "Competitor  /  F2 or Y", competitorOpen) && !DevPanel.BlocksControls)
+                ToggleCompetitor();
             string[] pages = { "CHAMPIONSHIP", "TIME TRIALS", "CUSTOM CUPS" };
             for (int i = 0; i < pages.Length; i++)
-                if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], (int)Tab == i) && !DevPanel.BlocksControls)
+                if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], !competitorOpen && (int)Tab == i) && !DevPanel.BlocksControls)
                     SelectPage((TitanMode)i, Kind);
-            string[] disciplines = Tab == TitanMode.ModifiedTrial
-                ? new[] { "Atmospheric", "Orbital", "Anti-Grav", "Ground" }
-                : new[] { "Atmospheric", "Orbital", Tab == TitanMode.Championship ? "Combined circuit" : "Anti-Grav" };
-            float buttonWidth = 498f / disciplines.Length;
-            for (int i = 0; i < disciplines.Length; i++)
-                if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)
-                    SelectPage(Tab, DisciplineAt(i));
+            if (!competitorOpen)
+            {
+                string[] disciplines = Tab == TitanMode.ModifiedTrial
+                    ? new[] { "Atmospheric", "Orbital", "Anti-Grav", "Ground" }
+                    : new[] { "Atmospheric", "Orbital", Tab == TitanMode.Championship ? "Combined circuit" : "Anti-Grav" };
+                float buttonWidth = 498f / disciplines.Length;
+                for (int i = 0; i < disciplines.Length; i++)
+                    if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)
+                        SelectPage(Tab, DisciplineAt(i));
+            }
 
             RetroConsole.Panel(new Rect(x, y + 127, 482, 372), strong: true);
             RetroConsole.Panel(new Rect(x + 498, y + 127, 512, 372), strong: true);
@@ -624,16 +668,33 @@ namespace BurnWindow
                 }
             }
 
-            if (Ground) DrawGroundEvent(x + 518, y + 141);
+            if (competitorOpen)
+            {
+                RetroConsole.Fill(new Rect(x + 434, y + 234, 16, 14), CareerProfile.Palette[CareerProfile.Current.colorIndex].Value);
+                Line(x + 16, y + 269, "Left / Right to adjust", 14);
+                DrawCompetitor(x + 518, y + 141);
+            }
+            else if (Ground) DrawGroundEvent(x + 518, y + 141);
             else if (Antigravity) DrawHoverEvent(x + 518, y + 141);
             else if (Tab == TitanMode.Championship) DrawSeason(x + 518, y + 141);
             else if (Tab == TitanMode.ModifiedTrial) DrawTrial(x + 518, y + 141);
             else DrawCup(x + 518, y + 141);
-            if (message != null)
+            if (!competitorOpen && message != null)
                 Label(new Rect(x, y + 515, 880, 31), message, 15, RetroConsole.Amber);
             if (RetroConsole.Button(new Rect(x + 900, y + 515, 110, 31), "QUIT") && !DevPanel.BlocksControls)
                 Application.Quit();
             RetroConsole.DrawScanlines(new Rect(0, 0, w, h));
+        }
+
+        private static void DrawCompetitor(float x, float y)
+        {
+            CareerProfile profile = CareerProfile.Current;
+            Title(new Rect(x, y, 472, 26), $"CAREER LEVEL {profile.CareerLevel}", 23, RetroConsole.Amber);
+            Line(x, y + 38, $"{profile.credits:N0} credits   /   {profile.races:N0} races   /   {profile.wins:N0} wins", 17);
+            Line(x, y + 88, $"Atmospheric   /   Level {profile.DisciplineLevel(Discipline.Atmospheric)}");
+            Line(x, y + 117, $"Orbital   /   Level {profile.DisciplineLevel(Discipline.Orbital)}");
+            Line(x, y + 146, $"Anti-Grav   /   Level {profile.DisciplineLevel(Discipline.AntiGrav)}");
+            Line(x, y + 175, $"Ground   /   Level {profile.DisciplineLevel(Discipline.Ground)}");
         }
 
         private string SponsorName(int sponsor) => Combined ? (sponsor == 0 ? "Interworld Survey" : "RingRunners Relay") :
