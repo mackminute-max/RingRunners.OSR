@@ -34,6 +34,16 @@ namespace BurnWindow
         internal readonly bool HasRivals;
         internal readonly int CreditsReward;
         internal readonly int XpReward;
+        internal int RequiredLevel => Tier switch
+        {
+            PrestigeTier.T1 => 3,
+            PrestigeTier.T2 => 5,
+            PrestigeTier.T3 => 8,
+            PrestigeTier.T4 => 12,
+            _ => 1
+        };
+
+        internal bool IsUnlocked(CareerProfile profile) => profile.CareerLevel >= RequiredLevel;
 
         internal RaceEvent(string id, string name, Discipline discipline, string venue, EventFormat format, int laps,
             PerformanceClass performanceClass, PrestigeTier tier, int courseIndex, bool hasRivals)
@@ -69,6 +79,14 @@ namespace BurnWindow
         {
             foreach (RaceEvent race in Catalog)
                 if (race.Id == id)
+                    return race;
+            return null;
+        }
+
+        internal static RaceEvent Find(Discipline discipline, int courseIndex)
+        {
+            foreach (RaceEvent race in For(discipline))
+                if (race.CourseIndex == courseIndex)
                     return race;
             return null;
         }

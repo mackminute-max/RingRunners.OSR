@@ -39,7 +39,8 @@ namespace BurnWindow
             Time.fixedDeltaTime = 1f / 60f;
             seasonEvent = OrbitalSeasonEvent.Pending;
             OrbitalSeasonEvent.Pending = null;
-            course = OrbitalSeasonCourses.ForRoute(seasonEvent?.Route ?? -1);
+            int courseIndex = seasonEvent?.Route ?? -1;
+            course = OrbitalSeasonCourses.ForRoute(courseIndex);
             build = seasonEvent?.Build ?? default;
             timing = new TimedGates(course.Gates, course.Laps);
             ArcadeDifficulty? arcadeDifficulty = RaceLaunch.TakeArcadeDifficulty();
@@ -55,7 +56,11 @@ namespace BurnWindow
                 for (int i = 0; i < ids.Length; i++)
                     rivals[i] = view.CreateRival(ids[i], Gates[0], difficulty, build.Career);
                 float limit = course.Laps > 1 ? 450f : build.Career ? OrbitalSeasonCourses.TimeLimit : RedMeridianCourse.ArcadeTimeLimit;
-                arcade = new ArcadeRace(timing, rivals, difficulty, limit, ids) { CareerDiscipline = Discipline.Orbital };
+                arcade = new ArcadeRace(timing, rivals, difficulty, limit, ids)
+                {
+                    CareerDiscipline = Discipline.Orbital,
+                    CareerEvent = RaceEvent.Find(Discipline.Orbital, Mathf.Max(-1, courseIndex))
+                };
             }
             else
                 ghost = new TrialGhost(seasonEvent?.Record ?? TrialCourses.RedMeridianRecord, timing, view.CreateGhost(), TrialVerification.Folder);

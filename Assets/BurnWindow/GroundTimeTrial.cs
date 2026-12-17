@@ -46,7 +46,11 @@ namespace BurnWindow
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty);
                 arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
-                    gridOffset: GridOffset, simulateContacts: false) { CareerDiscipline = Discipline.Ground };
+                    gridOffset: GridOffset, simulateContacts: false)
+                {
+                    CareerDiscipline = Discipline.Ground,
+                    CareerEvent = RaceEvent.Find(Discipline.Ground, 0)
+                };
             }
             else
             {

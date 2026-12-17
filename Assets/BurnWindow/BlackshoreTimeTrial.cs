@@ -37,7 +37,8 @@ namespace BurnWindow
             Time.fixedDeltaTime = 1f / 60f;
             titanEvent = TitanEvent.Pending;
             TitanEvent.Pending = null;
-            route = TitanRoutes.All[titanEvent?.Route ?? 0];
+            int courseIndex = titanEvent?.Route ?? 0;
+            route = TitanRoutes.All[courseIndex];
             build = titanEvent?.Build ?? default;
             timing = new TimedGates(route.Layout(titanEvent?.Branch ?? false), route.Laps);
             craft = new RotorcraftFlight(build, route.Terrain, DevPanel.Settings);
@@ -52,7 +53,11 @@ namespace BurnWindow
                 var rivals = new IArcadeRival[ids.Length];
                 for (int i = 0; i < ids.Length; i++)
                     rivals[i] = view.CreateRival(ids[i], difficulty, start);
-                arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids) { CareerDiscipline = Discipline.Atmospheric };
+                arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids)
+                {
+                    CareerDiscipline = Discipline.Atmospheric,
+                    CareerEvent = RaceEvent.Find(Discipline.Atmospheric, courseIndex)
+                };
             }
             else
                 ghost = new TrialGhost(titanEvent?.ModifiedRecord ?? TrialCourses.BlackshoreRecord,
