@@ -23,19 +23,17 @@ namespace BurnWindow
         private readonly int[] rivals;
         private readonly bool orbital;
         private readonly bool modifiedCraft;
-        private readonly string craft;
         private readonly string eventName;
         private readonly string course;
         private readonly Action launch;
         private readonly CraftPortraits portraits;
 
-        internal PreRaceLineup(int[] rivals, bool orbital, bool modifiedCraft, string craft, string eventName,
+        internal PreRaceLineup(int[] rivals, bool orbital, bool modifiedCraft, string eventName,
             string course, Action launch, CraftPortraits portraits)
         {
             this.rivals = rivals;
             this.orbital = orbital;
             this.modifiedCraft = modifiedCraft;
-            this.craft = craft;
             this.eventName = eventName;
             this.course = course;
             this.launch = launch;
@@ -85,7 +83,9 @@ namespace BurnWindow
             float textX = card.x + 224;
             Color accent = player ? RetroConsole.Amber : ArcadeRace.Colors[pilot];
             Title(new Rect(textX, card.y + 14, 253, 29), ArcadeRace.Names[pilot], 23, accent);
-            string model = player ? craft : orbital ? "CRIUS U-12 DOCKHAND" : "STRATOS S-4 KESTREL";
+            string model = player
+                ? CareerProfile.Current.SelectedVehicle(orbital ? Discipline.Orbital : Discipline.Atmospheric).Name
+                : orbital ? "CRIUS U-12 DOCKHAND" : "STRATOS S-4 KESTREL";
             Label(new Rect(textX, card.y + 50, 253, 22), model, 16, RetroConsole.Ivory);
             if (!player)
             {

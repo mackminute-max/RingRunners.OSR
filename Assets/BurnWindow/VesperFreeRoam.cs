@@ -25,7 +25,8 @@ namespace BurnWindow
             Time.fixedDeltaTime = .01f;
             city = new VesperCity(transform);
             riding = TitanHub.GroundMotorcycle;
-            (vehicle, _, wheels) = GroundTimeTrial.CreateVehicle(transform, city, riding, Contact);
+            (vehicle, _, wheels) = GroundTimeTrial.CreateVehicle(transform, city, riding, Contact,
+                CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
             var lamp = new GameObject("Vehicle headlights", typeof(Light));
             lamp.transform.SetParent(vehicle.Body.transform, false);
             lamp.transform.SetLocalPositionAndRotation(new Vector3(0f, .66f, riding ? .87f : 2.28f),

@@ -35,7 +35,8 @@ namespace BurnWindow
             timing = new TimedGates(course.Gates, allowLapSkip: false);
             bool useBike = TitanHub.GroundMotorcycle;
             Transform shell;
-            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact);
+            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact,
+                CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
             motorcycle = vehicle as MotorcycleDriving;
             vehicle.Reset(Vector3.zero, Quaternion.identity);
             vehicle.DrawWheels(wheels);
