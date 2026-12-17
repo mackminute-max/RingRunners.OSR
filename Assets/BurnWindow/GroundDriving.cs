@@ -30,18 +30,10 @@ namespace BurnWindow
     // A sprung rigid body with four independently loaded tires and a rear-wheel drivetrain.
     internal sealed class GroundDriving : IGroundVehicle
     {
-        internal const float Radius = .36f;
-        internal const float HalfTrack = .86f;
-        internal const float HalfWheelbase = 1.35f;
-        private const float Travel = .38f;
-        private const float RollCenterHeight = .16f;
-        private const float RollDamper = 1100f;
-        private const float WheelInertia = 1.55f;
-        private const float FinalDrive = 3.72f;
-        private const float ShiftTime = .125f;
-        private static readonly float[] Ratios = { 3.13f, 2.15f, 1.57f, 1.19f, .94f, .77f };
+        private const int GearCount = 6;
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private readonly IGroundSurface course;
+        private readonly GroundHandlingProfile profile;
         private readonly Wheel[] wheels = { new(), new(), new(), new() };
         private float shiftTimer;
         private float steering;
@@ -61,22 +53,23 @@ namespace BurnWindow
         internal float RearSlip { get; private set; }
         public float EngineRpm { get; private set; }
 
-        internal GroundDriving(GameObject car, IGroundSurface course)
+        internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile = null)
         {
             this.course = course;
+            profile = handlingProfile ?? GroundHandlingProfile.Club();
             Body = car.AddComponent<Rigidbody>();
-            Body.mass = 1280f;
-            Body.centerOfMass = new Vector3(0f, .36f, .03f);
-            Body.inertiaTensor = new Vector3(2150f, 2360f, 770f);
+            Body.mass = profile.Mass;
+            Body.centerOfMass = new Vector3(profile.CenterOfMassX, profile.CenterOfMassY, profile.CenterOfMassZ);
+            Body.inertiaTensor = new Vector3(profile.InertiaTensorX, profile.InertiaTensorY, profile.InertiaTensorZ);
             Body.interpolation = RigidbodyInterpolation.Interpolate;
             Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            Body.angularDamping = .15f;
-            Body.maxAngularVelocity = 14f;
+            Body.angularDamping = profile.AngularDamping;
+            Body.maxAngularVelocity = profile.MaxAngularVelocity;
 
             for (int i = 0; i < wheels.Length; i++)
             {
-                wheels[i].Mount = new Vector3(i % 2 == 0 ? -HalfTrack : HalfTrack, .43f,
-                    i < 2 ? HalfWheelbase : -HalfWheelbase);
+                wheels[i].Mount = new Vector3(i % 2 == 0 ? -profile.HalfTrack : profile.HalfTrack,
+                    profile.WheelMountHeight, i < 2 ? profile.HalfWheelbase : -profile.HalfWheelbase);
             }
         }
 
@@ -89,13 +82,13 @@ namespace BurnWindow
             gear = 0;
             steering = shiftTimer = RearSlip = 0f;
             reverse = false;
-            EngineRpm = 1000f;
+            EngineRpm = profile.IdleRpm;
             Contacts = 0;
             foreach (Wheel wheel in wheels)
             {
                 wheel.Angle = wheel.Steer = wheel.Load = 0f;
-                wheel.Omega = speed / Radius;
-                wheel.Length = .29f;
+                wheel.Omega = speed / profile.WheelRadius;
+                wheel.Length = profile.ResetSuspensionLength;
             }
         }
 
@@ -104,14 +97,18 @@ namespace BurnWindow
             Vector3 up = Body.rotation * Vector3.up;
             Vector3 forward = Body.rotation * Vector3.forward;
             float signedSpeed = Vector3.Dot(Body.linearVelocity, forward);
-            reverse = input.Reverse && (reverse || signedSpeed < 1.2f);
+            reverse = input.Reverse && (reverse || signedSpeed < profile.ReverseEngageSpeed);
             if (reverse)
                 gear = 0;
 
             GroundTuning tuning = DevPanel.Settings.CarHandling;
-            float lockAngle = Mathf.Lerp(34f, 9f, Mathf.InverseLerp(8f, 55f, Speed)) * tuning.Get(GroundChannel.Steering);
-            float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), 1.25f);
-            float steerRate = Mathf.Lerp(138f, 68f, Mathf.InverseLerp(8f, 49f, Speed)) * tuning.Get(GroundChannel.Response);
+            float lockAngle = Mathf.Lerp(profile.LowSpeedSteeringLock, profile.HighSpeedSteeringLock,
+                Mathf.InverseLerp(profile.SteeringLockFadeStartSpeed, profile.SteeringLockFadeEndSpeed, Speed)) *
+                tuning.Get(GroundChannel.Steering);
+            float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), profile.SteeringInputExponent);
+            float steerRate = Mathf.Lerp(profile.LowSpeedSteeringRate, profile.HighSpeedSteeringRate,
+                Mathf.InverseLerp(profile.SteeringRateFadeStartSpeed, profile.SteeringRateFadeEndSpeed, Speed)) *
+                tuning.Get(GroundChannel.Response);
             steering = Mathf.MoveTowards(steering, lockAngle * response, dt * steerRate);
             Contacts = 0;
             RearSlip = 0f;
@@ -124,8 +121,8 @@ namespace BurnWindow
                     Contacts++;
             }
 
-            float frontTransfer = AntiRoll(wheels[0], wheels[1], 11500f);
-            float rearTransfer = AntiRoll(wheels[2], wheels[3], 7800f);
+            float frontTransfer = AntiRoll(wheels[0], wheels[1], profile.FrontAntiRollRate);
+            float rearTransfer = AntiRoll(wheels[2], wheels[3], profile.RearAntiRollRate);
             float wheelTorque = DriveTorque(input, dt) * tuning.Get(GroundChannel.Power);
             float gripScale = tuning.Get(GroundChannel.Grip);
             float brakeScale = tuning.Get(GroundChannel.Brakes);
@@ -134,35 +131,35 @@ namespace BurnWindow
                 Wheel wheel = wheels[i];
                 bool rear = i >= 2;
                 float brake = input.Brake;
-                if (signedSpeed < -.8f && !reverse && input.Throttle > 0f)
+                if (signedSpeed < -profile.ForwardReengageSpeed && !reverse && input.Throttle > 0f)
                     brake = Mathf.Max(brake, input.Throttle);
                 if (!reverse && input.Reverse)
                     brake = 1f;
 
-                float brakeTorque = brake * (rear ? 920f : 1660f) * brakeScale;
+                float brakeTorque = brake * (rear ? profile.RearBrakeTorque : profile.FrontBrakeTorque) * brakeScale;
                 if (rear && input.Handbrake)
-                    brakeTorque += 3000f * tuning.Get(GroundChannel.RearBrake);
-                float drive = rear && (reverse || signedSpeed >= -.8f) ? wheelTorque : 0f;
+                    brakeTorque += profile.HandbrakeTorque * tuning.Get(GroundChannel.RearBrake);
+                float drive = rear && (reverse || signedSpeed >= -profile.ForwardReengageSpeed) ? wheelTorque : 0f;
                 float transfer = (rear ? rearTransfer : frontTransfer) * (i % 2 == 0 ? 1f : -1f);
                 ApplyTire(wheel, wheel.Load + transfer, drive, brakeTorque, forward, up, dt, rear, gripScale);
             }
 
             float leftLoad = wheels[0].Load + wheels[2].Load;
             float rightLoad = wheels[1].Load + wheels[3].Load;
-            float rollSupport = Mathf.Clamp01(Mathf.Min(leftLoad, rightLoad) / 2600f);
+            float rollSupport = Mathf.Clamp01(Mathf.Min(leftLoad, rightLoad) / profile.FullRollSupportLoad);
             float rollRate = Vector3.Dot(Body.angularVelocity, forward);
-            Body.AddTorque(-forward * (rollRate * RollDamper * rollSupport));
-            Body.AddForce(-Body.linearVelocity * (20f + .355f * Speed));
+            Body.AddTorque(-forward * (rollRate * profile.RollDamper * rollSupport));
+            Body.AddForce(-Body.linearVelocity * (profile.LinearDrag + profile.QuadraticDrag * Speed));
             if (Contacts > 1)
-                Body.AddForce(-up * (.85f * Speed * Speed));
+                Body.AddForce(-up * (profile.Downforce * Speed * Speed));
         }
 
-        private static float Ackermann(float angle, float x)
+        private float Ackermann(float angle, float x)
         {
-            if (Mathf.Abs(angle) < .1f)
+            if (Mathf.Abs(angle) < profile.MinAckermannAngle)
                 return angle;
-            float turnRadius = 2f * HalfWheelbase / Mathf.Tan(angle * Mathf.Deg2Rad);
-            return Mathf.Atan(2f * HalfWheelbase / (turnRadius - x)) * Mathf.Rad2Deg;
+            float turnRadius = 2f * profile.HalfWheelbase / Mathf.Tan(angle * Mathf.Deg2Rad);
+            return Mathf.Atan(2f * profile.HalfWheelbase / (turnRadius - x)) * Mathf.Rad2Deg;
         }
 
         private void FindContact(Wheel wheel, Vector3 up, Vector3 forward)
@@ -177,13 +174,14 @@ namespace BurnWindow
             // Sample the center and both ends of the footprint so painted curbs do not act like steps.
             for (int sample = -1; sample <= 1; sample++)
             {
-                Vector3 origin = mount + up * .24f + forward * (sample * .17f);
-                int count = Physics.RaycastNonAlloc(origin, -up, hits, Travel + Radius + .24f, ~0,
+                Vector3 origin = mount + up * profile.ContactRayStartHeight + forward * (sample * profile.ContactSampleOffset);
+                int count = Physics.RaycastNonAlloc(origin, -up, hits,
+                    profile.SuspensionTravel + profile.WheelRadius + profile.ContactRayStartHeight, ~0,
                     QueryTriggerInteraction.Ignore);
                 int best = -1;
                 for (int i = 0; i < count; i++)
                 {
-                    if (!course.IsSurface(hits[i].collider) || Vector3.Dot(hits[i].normal, up) < .45f)
+                    if (!course.IsSurface(hits[i].collider) || Vector3.Dot(hits[i].normal, up) < profile.MinContactNormalDot)
                         continue;
                     if (best < 0 || hits[i].distance < hits[best].distance)
                         best = i;
@@ -192,15 +190,15 @@ namespace BurnWindow
                     continue;
 
                 RaycastHit hit = hits[best];
-                float weight = sample == 0 ? 2f : 1f;
+                float weight = sample == 0 ? profile.CenterContactWeight : 1f;
                 weightSum += weight;
-                length += Mathf.Max(0f, hit.distance - Radius - .24f) * weight;
+                length += Mathf.Max(0f, hit.distance - profile.WheelRadius - profile.ContactRayStartHeight) * weight;
                 point += hit.point * weight;
                 normal += hit.normal * weight;
                 surface += course.Grip(hit.collider) * weight;
             }
 
-            wheel.Length = weightSum > 0f ? length / weightSum : Travel;
+            wheel.Length = weightSum > 0f ? length / weightSum : profile.SuspensionTravel;
             wheel.Load = 0f;
             if (weightSum <= 0f)
                 return;
@@ -209,53 +207,72 @@ namespace BurnWindow
             wheel.Normal = normal.normalized;
             wheel.Surface = surface / weightSum;
             float vertical = Vector3.Dot(Body.GetPointVelocity(mount), wheel.Normal);
-            float spring = 39500f * (Travel - wheel.Length);
-            wheel.Load = Mathf.Clamp(spring - 4400f * vertical, 0f, 21500f);
+            float spring = profile.SpringRate * (profile.SuspensionTravel - wheel.Length);
+            wheel.Load = Mathf.Clamp(spring - profile.DamperRate * vertical, 0f, profile.MaxSuspensionLoad);
         }
 
-        private static float AntiRoll(Wheel left, Wheel right, float rate)
+        private float AntiRoll(Wheel left, Wheel right, float rate)
         {
             // Transfer load between the paired contact patches without adding net lift.
             if (left.Load <= 0f || right.Load <= 0f)
                 return 0f;
             float transfer = (right.Length - left.Length) * rate;
-            return Mathf.Clamp(transfer, -left.Load * .7f, right.Load * .7f);
+            return Mathf.Clamp(transfer, -left.Load * profile.MaxAntiRollLoadFraction,
+                right.Load * profile.MaxAntiRollLoadFraction);
         }
+
+        private float GearRatio(int index) => index switch
+        {
+            0 => profile.FirstGearRatio,
+            1 => profile.SecondGearRatio,
+            2 => profile.ThirdGearRatio,
+            3 => profile.FourthGearRatio,
+            4 => profile.FifthGearRatio,
+            5 => profile.SixthGearRatio,
+            _ => throw new System.ArgumentOutOfRangeException(nameof(index))
+        };
 
         private float DriveTorque(GroundInput input, float dt)
         {
             float axleRpm = Mathf.Abs(wheels[2].Omega + wheels[3].Omega) * .5f * 60f / (2f * Mathf.PI);
-            float ratio = reverse ? 3.02f : Ratios[gear];
-            float coupledRpm = axleRpm * ratio * FinalDrive;
+            float ratio = reverse ? profile.ReverseGearRatio : GearRatio(gear);
+            float coupledRpm = axleRpm * ratio * profile.FinalDrive;
             shiftTimer = Mathf.Max(0f, shiftTimer - dt);
             if (!reverse && shiftTimer <= 0f)
             {
                 int previous = gear;
-                if (coupledRpm > 6550f && gear < Ratios.Length - 1) gear++;
-                else if (coupledRpm < 3150f && gear > 0) gear--;
+                if (coupledRpm > profile.UpshiftRpm && gear < GearCount - 1) gear++;
+                else if (coupledRpm < profile.DownshiftRpm && gear > 0) gear--;
                 if (gear != previous)
                 {
-                    ratio = Ratios[gear];
-                    coupledRpm = axleRpm * ratio * FinalDrive;
-                    shiftTimer = ShiftTime;
+                    ratio = GearRatio(gear);
+                    coupledRpm = axleRpm * ratio * profile.FinalDrive;
+                    shiftTimer = profile.ShiftTime;
                 }
             }
 
             float throttle = reverse ? 1f - input.Brake : input.Throttle;
-            EngineRpm = Mathf.Clamp(Mathf.Max(1100f + throttle * 1150f, coupledRpm), 1000f, 7300f);
-            float torqueCurve = Mathf.Lerp(300f, 385f, Mathf.InverseLerp(900f, 3800f, EngineRpm)) *
-                Mathf.Lerp(1f, .62f, Mathf.InverseLerp(5300f, 7100f, EngineRpm));
+            EngineRpm = Mathf.Clamp(Mathf.Max(profile.UncoupledBaseRpm + throttle * profile.UncoupledThrottleRpm,
+                coupledRpm), profile.IdleRpm, profile.MaxEngineRpm);
+            float torqueCurve = Mathf.Lerp(profile.LowRpmTorque, profile.PeakTorque,
+                Mathf.InverseLerp(profile.TorqueRiseStartRpm, profile.TorqueRiseEndRpm, EngineRpm)) *
+                Mathf.Lerp(1f, profile.HighRpmTorqueMultiplier,
+                    Mathf.InverseLerp(profile.TorqueFalloffStartRpm, profile.TorqueFalloffEndRpm, EngineRpm));
             if (!reverse)
-                torqueCurve *= Mathf.Lerp(1.09f, 1.28f, Mathf.InverseLerp(1900f, 5100f, EngineRpm));
-            float limiter = 1f - Mathf.InverseLerp(reverse ? 3400f : 6900f, reverse ? 3950f : 7350f, coupledRpm);
-            float shift = Mathf.Lerp(.30f, 1f, 1f - shiftTimer / ShiftTime);
-            return (reverse ? -1f : 1f) * throttle * torqueCurve * ratio * FinalDrive * .44f * shift * limiter;
+                torqueCurve *= Mathf.Lerp(profile.LowRpmForwardTorqueMultiplier, profile.HighRpmForwardTorqueMultiplier,
+                    Mathf.InverseLerp(profile.ForwardTorqueRiseStartRpm, profile.ForwardTorqueRiseEndRpm, EngineRpm));
+            float limiter = 1f - Mathf.InverseLerp(reverse ? profile.ReverseLimiterStartRpm : profile.ForwardLimiterStartRpm,
+                reverse ? profile.ReverseLimiterEndRpm : profile.ForwardLimiterEndRpm, coupledRpm);
+            float shift = Mathf.Lerp(profile.ShiftTorqueMultiplier, 1f, 1f - shiftTimer / profile.ShiftTime);
+            return (reverse ? -1f : 1f) * throttle * torqueCurve * ratio * profile.FinalDrive *
+                profile.DriveTorquePerWheelMultiplier * shift * limiter;
         }
 
-        private void ApplyTire(Wheel wheel, float load, float drive, float brake, Vector3 forward, Vector3 up, float dt, bool rear, float gripScale)
+        private void ApplyTire(Wheel wheel, float load, float drive, float brake, Vector3 forward, Vector3 up,
+            float dt, bool rear, float gripScale)
         {
-            float freeOmega = wheel.Omega + drive * dt / WheelInertia;
-            freeOmega = Mathf.MoveTowards(freeOmega, 0f, brake * dt / WheelInertia);
+            float freeOmega = wheel.Omega + drive * dt / profile.WheelInertia;
+            freeOmega = Mathf.MoveTowards(freeOmega, 0f, brake * dt / profile.WheelInertia);
 
             if (load > 0f)
             {
@@ -265,16 +282,20 @@ namespace BurnWindow
                 Vector3 velocity = Body.GetPointVelocity(wheel.Point);
                 float longitudinal = Vector3.Dot(velocity, heading);
                 float lateral = Vector3.Dot(velocity, side);
-                float slip = Mathf.Atan2(lateral, Mathf.Max(2.6f, Mathf.Abs(longitudinal)));
+                float slip = Mathf.Atan2(lateral, Mathf.Max(profile.MinSlipAngleSpeed, Mathf.Abs(longitudinal)));
                 if (rear)
                     RearSlip = Mathf.Max(RearSlip, Mathf.Abs(slip * Mathf.Rad2Deg));
 
                 // The longitudinal spring is solved against wheel inertia before applying the shared friction limit.
-                float stiffness = 16200f / Mathf.Max(2.2f, Mathf.Abs(longitudinal));
-                float longitudinalForce = (freeOmega * Radius - longitudinal) * stiffness /
-                    (1f + stiffness * Radius * Radius * dt / WheelInertia);
-                float lateralForce = -(float)System.Math.Tanh(slip * (rear ? 6.3f : 6.6f)) * load * 1.65f;
-                float loadSensitivity = Mathf.Clamp(1.04f - .10f * (load / 3200f - 1f), .76f, 1.14f);
+                float stiffness = profile.LongitudinalStiffness /
+                    Mathf.Max(profile.MinLongitudinalStiffnessSpeed, Mathf.Abs(longitudinal));
+                float longitudinalForce = (freeOmega * profile.WheelRadius - longitudinal) * stiffness /
+                    (1f + stiffness * profile.WheelRadius * profile.WheelRadius * dt / profile.WheelInertia);
+                float lateralForce = -(float)System.Math.Tanh(slip * (rear ? profile.RearLateralSlipGain : profile.FrontLateralSlipGain))
+                    * load * profile.LateralForceScale;
+                float loadSensitivity = Mathf.Clamp(profile.GripAtReferenceLoad -
+                    profile.GripLoadSensitivity * (load / profile.ReferenceTireLoad - 1f),
+                    profile.MinLoadGripMultiplier, profile.MaxLoadGripMultiplier);
                 float grip = load * wheel.Surface * loadSensitivity * gripScale;
                 float utilization = new Vector2(longitudinalForce, lateralForce).magnitude / grip;
                 float scale = 1f / Mathf.Max(1f, utilization);
@@ -282,18 +303,20 @@ namespace BurnWindow
                 lateralForce *= scale;
 
                 // Brake against contact spin as well, allowing the handbrake to hold a locked rear axle.
-                wheel.Omega = freeOmega - longitudinalForce * Radius * dt / WheelInertia;
+                wheel.Omega = freeOmega - longitudinalForce * profile.WheelRadius * dt / profile.WheelInertia;
                 if (brake > Mathf.Abs(drive))
-                    wheel.Omega = Mathf.MoveTowards(wheel.Omega, 0f, brake * dt * .55f / WheelInertia);
-                float rolling = Mathf.Clamp(longitudinal * 11f, -load * .022f, load * .022f);
+                    wheel.Omega = Mathf.MoveTowards(wheel.Omega, 0f,
+                        brake * dt * profile.ContactBrakeTorqueMultiplier / profile.WheelInertia);
+                float rolling = Mathf.Clamp(longitudinal * profile.RollingResistance,
+                    -load * profile.MaxRollingResistanceLoadFraction, load * profile.MaxRollingResistanceLoadFraction);
                 Body.AddForceAtPosition(wheel.Normal * load + heading * (longitudinalForce - rolling), wheel.Point);
                 // Apply cornering load at the effective suspension roll center. Keep braking at the patch.
-                Body.AddForceAtPosition(side * lateralForce, wheel.Point + wheel.Normal * RollCenterHeight);
+                Body.AddForceAtPosition(side * lateralForce, wheel.Point + wheel.Normal * profile.RollCenterHeight);
             }
             else
-                wheel.Omega = freeOmega * Mathf.Exp(-.6f * dt);
+                wheel.Omega = freeOmega * Mathf.Exp(-profile.AirborneWheelDamping * dt);
 
-            wheel.Omega = Mathf.Clamp(wheel.Omega, -240f, 280f);
+            wheel.Omega = Mathf.Clamp(wheel.Omega, profile.MinWheelOmega, profile.MaxWheelOmega);
             wheel.Angle = Mathf.Repeat(wheel.Angle + wheel.Omega * dt * Mathf.Rad2Deg, 360f);
         }
 

@@ -13,12 +13,12 @@ namespace BurnWindow
         private bool contact;
         private Vector3 before;
 
-        internal GroundRival(Transform parent, GroundCourse course, int id, ArcadeDifficulty difficulty)
+        internal GroundRival(Transform parent, GroundCourse course, int id, ArcadeDifficulty difficulty, GroundHandlingProfile profile)
         {
             this.course = course;
             this.id = id;
             (IGroundVehicle vehicle, _, Transform[] models) =
-                GroundTimeTrial.CreateVehicle(parent, course, false, Contact, ArcadeRace.Colors[id]);
+                GroundTimeTrial.CreateVehicle(parent, course, false, Contact, ArcadeRace.Colors[id], profile);
             car = (GroundDriving)vehicle;
             wheels = models;
             car.Body.name = ArcadeRace.Names[id] + " / " + GroundCourse.Car;

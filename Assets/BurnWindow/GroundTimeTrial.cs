@@ -49,9 +49,10 @@ namespace BurnWindow
             seasonEvent = GroundSeasonEvent.Pending;
             GroundSeasonEvent.Pending = null;
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
+            Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             Transform shell;
-            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact,
-                CareerProfile.Current.SelectedVehicle(Discipline.Ground).Paint);
+            (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact, selected.Paint,
+                useBike ? null : selected.CreateGroundHandlingProfile());
             motorcycle = vehicle as MotorcycleDriving;
             vehicle.Reset(Vector3.zero, Quaternion.identity);
             vehicle.DrawWheels(wheels);
@@ -59,8 +60,9 @@ namespace BurnWindow
             {
                 int[] ids = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
                 rivals = new GroundRival[ids.Length];
+                Vehicle stock = VehicleCatalog.Stock(Discipline.Ground);
                 for (int i = 0; i < rivals.Length; i++)
-                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty);
+                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty, stock.CreateGroundHandlingProfile());
                 arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
                     gridOffset: GridOffset, simulateContacts: false);
                 if (seasonEvent == null)
@@ -107,7 +109,8 @@ namespace BurnWindow
         }
 
         internal static (IGroundVehicle Vehicle, Transform Shell, Transform[] Wheels) CreateVehicle(
-            Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact, Color? paint = null)
+            Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact,
+            Color? paint = null, GroundHandlingProfile profile = null)
         {
             var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
             body.transform.SetParent(parent, false);
@@ -126,8 +129,9 @@ namespace BurnWindow
                 return (new MotorcycleDriving(body, surface, rider), shell, wheels);
             }
 
-            (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint);
-            return (new GroundDriving(body, surface), model, carWheels);
+            profile ??= GroundHandlingProfile.Club();
+            (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint, profile.WheelRadius);
+            return (new GroundDriving(body, surface, profile), model, carWheels);
         }
 
         private void OnDestroy()
@@ -587,7 +591,7 @@ namespace BurnWindow
         void IRacePauseActions.RestartRace() => Restart();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 
-        private static (Transform, Transform[]) CreateBody(Transform root, Color? paint)
+        private static (Transform, Transform[]) CreateBody(Transform root, Color? paint, float wheelRadius)
         {
             var shell = new GameObject("CR-04 body").transform;
             shell.SetParent(root, false);
@@ -629,7 +633,7 @@ namespace BurnWindow
                     var hub = new GameObject("Wheel hub").transform;
                     hub.SetParent(shell, false);
                     wheels[index] = hub;
-                    Cylinder(hub, "Tire", Vector3.zero, GroundDriving.Radius, .30f, rubber);
+                    Cylinder(hub, "Tire", Vector3.zero, wheelRadius, .30f, rubber);
                     Cylinder(hub, "Alloy", new Vector3(sign * .147f, 0, 0), .233f, .035f, chrome);
                     Cylinder(hub, "Hub cap", new Vector3(sign * .167f, 0, 0), .095f, .023f, black);
                     for (int lug = 0; lug < 5; lug++)
