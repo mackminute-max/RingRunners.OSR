@@ -101,7 +101,7 @@ Per working rules: focused branches from current `main`, one pending-changes lis
 | 2 | Tests | `-ground-handling-smoke`: bot measures 0-100, 100-0, top speed, skidpad g and a Copper Ridge lap; prints a table and writes a baseline file. Run before and after item 1 to prove nothing changed | M |
 | 3 | Scene | Proving ground (reuses Vesper/Copper Ridge builders): skidpad, slalom, braking strip, bumps, curbs, gravel and dirt patches, a small jump. Reachable from the Ground menu and the dev panel | M |
 | 4 | Dev panel | Live profile editing while driving; save/load presets; telemetry overlay (per-tire slip and load, g-meter, speed trace) | M |
-| 5 | Presets | Three starting presets for the first playtest: **Current** (today), **Grippy** (more grip, gentler slides, more forgiving), **Loose** (more weight transfer, slides easier, rewards throttle control). Plus a gravity switch: Earth / Titan-tuned / real Titan | S |
+| 5 | Presets | Three starting presets for the first playtest: **Current** (today), **Planted** (sim-lite leaning stable: more grip, gentler breakaway), **Lively** (sim-lite leaning loose: more weight transfer, rewards throttle control). Plus a gravity switch: Earth / Titan-tuned / real Titan | S |
 | — | **Playtest PT1** | Mack drives the three presets on the proving ground and Copper Ridge with a short feedback form (turn-in, mid-corner grip, braking, slides, bumps, speed sense). Picks a direction | — |
 | 6 | Surfaces | Shared surface table: asphalt, curb, grass, gravel, dirt, each with grip, rolling drag, vibration; Copper Ridge and Vesper use it | S |
 | 7 | Input + assists | Steering curves per device, keyboard smoothing, traction control / ABS / stability (Off, Low, High) in options | M |
@@ -124,7 +124,7 @@ Per working rules: focused branches from current `main`, one pending-changes lis
 
 ## 4. Open questions for Mack
 
-1. **Feel target.** Arcade (grippy, forgiving, easy slides) or sim-lite (weight transfer matters, brake before turning, assists help)? Today's code is closer to sim-lite. Default: sim-lite with assists, confirmed in PT1.
+1. ~~Feel target~~ **Decided 2026-12-17:** sim-lite with assists (weight transfer matters, brake before turning; optional traction control / ABS / stability). PT1 presets are variations within sim-lite.
 2. **Titan gravity.** Canon puts Ground racing at Titan's natural gravity (about 1/7 of Earth), "subject to playable tuning"; the game uses Earth gravity now. Real Titan gravity makes cars float and lose grip. Default: a "Titan-tuned" middle ground (lower gravity for longer jumps and floatier crests, tire grip compensated so cornering still feels planted), compared in PT1 against Earth and real Titan.
 3. **Models source.** CC0 stand-in packs first, or simple custom models shaped to the catalog cars? Default: gather CC0 packs for review, use custom only where nothing fits.
 4. **Next discipline** after Ground. Not needed until G4 ends.
