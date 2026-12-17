@@ -46,7 +46,7 @@ foreach ($flag in $Flags) {
     $log = Join-Path $logDir ($flag.TrimStart("-") + ".log")
     Write-Host "Running $flag ..." -NoNewline
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-nographics", "-logFile", "`"$log`"", $flag) -PassThru
+    $p = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-logFile", "`"$log`"", $flag) -PassThru
     if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
         $p.Kill(); $status = "TIMEOUT"
     } elseif ($p.ExitCode -eq 0) { $status = "PASS" } else { $status = "FAIL ($($p.ExitCode))" }
