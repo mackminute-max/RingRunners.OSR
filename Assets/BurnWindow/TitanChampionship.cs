@@ -110,6 +110,22 @@ namespace BurnWindow
 
     internal enum ChampionshipKind { Titan, Orbital, Combined, Antigravity, Ground }
 
+    internal static class SeasonRewards
+    {
+        private static readonly (int Credits, int Xp)[] PlacePayouts =
+        {
+            (600, 300), (400, 200), (250, 120), (120, 60)
+        };
+
+        private static readonly (int Credits, int Xp) TitleBonus = (200, 100);
+
+        internal static (int Credits, int Xp) ForPlace(int place, bool title)
+        {
+            var payout = PlacePayouts[Mathf.Min(place, PlacePayouts.Length - 1)];
+            return title ? (payout.Credits + TitleBonus.Credits, payout.Xp + TitleBonus.Xp) : payout;
+        }
+    }
+
     internal static class CombinedCircuit
     {
         private static readonly int[] RouteIds = { 1, 0, 3, 1, 5, 4 };
@@ -142,6 +158,8 @@ namespace BurnWindow
         public bool controllerFitted;
         public int reputation;
         public int titles;
+        public int payoutCredits;
+        public int payoutXp;
         public TitanResult[] results = new TitanResult[5];
 
         internal bool HasSchedule => schedule?.Length > 0;
@@ -152,6 +170,7 @@ namespace BurnWindow
         internal int FinalRound => results.Length - 1;
         internal bool IsFinal => round == FinalRound;
         internal bool Closed => round == results.Length || (IsFinal && Place(FinalRound) == 3);
+        internal bool WonTitle => round == results.Length && Place() == 0;
         internal int Wear(bool mixedOrbital) => mixedOrbital ? orbitalWear : wear;
 
         internal void Service(bool mixedOrbital, int condition)
@@ -193,10 +212,16 @@ namespace BurnWindow
             Service(mixedOrbital, Mathf.Min(55, Wear(mixedOrbital) + 7 + Mathf.Max(player.collisions * 4, result.hullDamage) + (player.finished ? 0 : 10)));
             reputation += player.finished ? 2 : 1;
             results[round++] = result;
-            if (round == results.Length && Place() == 0)
+            if (Closed)
             {
-                titles++;
-                reputation += 3;
+                int place = Place(round);
+                bool title = round == results.Length && place == 0;
+                (payoutCredits, payoutXp) = SeasonRewards.ForPlace(place, title);
+                if (title)
+                {
+                    titles++;
+                    reputation += 3;
+                }
             }
             committed = branch = false;
             route = -1;
@@ -206,6 +231,7 @@ namespace BurnWindow
         {
             id++;
             round = wear = orbitalWear = sponsor = 0;
+            payoutCredits = payoutXp = 0;
             route = -1;
             credits = 300;
             committed = branch = wing = controllerOwned = controllerFitted = false;
@@ -219,6 +245,7 @@ namespace BurnWindow
     internal sealed class TitanSeasonStore
     {
         private readonly string path;
+        private readonly string careerPath;
         private readonly bool orbital;
         private readonly bool combined;
         private readonly ChampionshipKind kind;
@@ -228,7 +255,8 @@ namespace BurnWindow
             this.orbital = orbital;
             this.combined = combined;
             kind = combined ? ChampionshipKind.Combined : orbital ? ChampionshipKind.Orbital : ChampionshipKind.Titan;
-            path = Path.Combine(folder ?? TrialVerification.Folder ?? Application.persistentDataPath,
+            careerPath = Path.GetFullPath(folder == null ? GameProfile.CareerPath : Path.Combine(folder, CareerProfile.FileName));
+            path = Path.Combine(Path.GetDirectoryName(careerPath),
                 combined ? "combined-championship.json" : orbital ? "orbital-championship.json" : "titan-championship.json");
         }
 
@@ -236,7 +264,10 @@ namespace BurnWindow
         {
             TitanSeason current = ReadFile(path) ?? ReadFile(path + ".backup");
             if (current != null)
+            {
+                PaySeason(current);
                 return current;
+            }
             if (File.Exists(path) || File.Exists(path + ".backup"))
                 throw new IOException("The championship save and its backup could not be read.");
             return new TitanSeason { results = new TitanResult[ChampionshipSchedule.RoundCount(kind)] };
@@ -283,6 +314,7 @@ namespace BurnWindow
                 File.Replace(pending, path, ReadFile(path) != null ? path + ".backup" : null);
             else
                 File.Move(pending, path);
+            PaySeason(data);
             return true;
         }
 
@@ -290,12 +322,19 @@ namespace BurnWindow
         {
             return Change(season =>
             {
-                if (season.id != id || season.round != round || !season.committed || season.route != route ||
+                if (season.id != id || season.round != round || season.Closed || !season.committed || season.route != route ||
                     season.branch != branch || result.route != route || !result.MatchesField(season.GridForRound(round)))
                     return false;
                 season.Settle(result, combined && CombinedCircuit.IsOrbital(round));
                 return true;
             });
+        }
+
+        private void PaySeason(TitanSeason season)
+        {
+            // The closed season is saved first so a later read can retry a failed career write.
+            if (season.payoutCredits > 0 && season.payoutXp > 0 && season.Closed)
+                CareerProfile.RecordSeason(careerPath, kind, season);
         }
 
         private TitanSeason ReadFile(string file)

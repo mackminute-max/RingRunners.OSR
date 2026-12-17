@@ -841,6 +841,9 @@ namespace BurnWindow
             Line(x, y + 117, $"Orbital   /   Level {profile.DisciplineLevel(Discipline.Orbital)}");
             Line(x, y + 146, $"Anti-Grav   /   Level {profile.DisciplineLevel(Discipline.AntiGrav)}");
             Line(x, y + 175, $"Ground   /   Level {profile.DisciplineLevel(Discipline.Ground)}");
+            Line(x, y + 225, "SEASON TITLES", 14, RetroConsole.Amber);
+            Line(x, y + 250, $"Titan {profile.SeasonTitles(ChampionshipKind.Titan)}   /   " +
+                $"Orbital {profile.SeasonTitles(ChampionshipKind.Orbital)}   /   Combined {profile.SeasonTitles(ChampionshipKind.Combined)}");
         }
 
         private string SponsorName(int sponsor) => Combined ? (sponsor == 0 ? "Interworld Survey" : "RingRunners Relay") :
@@ -850,14 +853,15 @@ namespace BurnWindow
         {
             if (season == null)
                 return;
-            string header = season.Closed ? season.round < season.results.Length ? "FINAL CUT MISSED" :
-                season.Place() == 0 ? "CHAMPION" : "SEASON COMPLETE" : season.IsFinal ?
+            bool closed = season.Closed;
+            string header = closed ? season.round < season.results.Length ? "FINAL CUT MISSED" :
+                season.WonTitle ? "CHAMPION" : "SEASON COMPLETE" : season.IsFinal ?
                 "CHAMPIONSHIP FINAL" : $"QUALIFIER {season.round + 1} OF {season.FinalRound}";
             Title(new Rect(x, y, 472, 26), header, 23, RetroConsole.Amber);
             Line(x, y + 33, $"{season.credits} credits   /   {season.reputation} rep   /   {season.titles} titles");
             Line(x, y + 58, Combined ? $"Wear   TITAN {season.wear}%   /   ORBITAL {season.orbitalWear}%" :
                 $"Craft wear   {season.wear}%");
-            if (!season.Closed)
+            if (!closed)
             {
                 int index = season.committed ? season.route : RouteForRound(season.round);
                 string track;
@@ -879,7 +883,11 @@ namespace BurnWindow
                 Line(x, y + 141, season.sponsor == 0 ? "Sponsor   /   Clean finish +85 credits" : "Sponsor   /   Podium +110 credits", 14);
             }
             else
-                Line(x, y + 90, "Workshop licenses carry into your next entry.");
+            {
+                if (season.payoutCredits > 0)
+                    Line(x, y + 90, $"SEASON PAYOUT  +{season.payoutCredits:N0} CR  +{season.payoutXp:N0} XP", 17, RetroConsole.Amber);
+                Line(x, y + 118, "Workshop licenses carry into your next entry.");
+            }
             Line(x, y + 173, "STANDINGS   /   TOP THREE ADVANCE", 14, RetroConsole.Amber);
             if (season.HasLineup)
                 DrawStandings(x, y + 197, season.results, season.Lineup);
