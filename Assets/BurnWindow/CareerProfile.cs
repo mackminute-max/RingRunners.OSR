@@ -42,6 +42,7 @@ namespace BurnWindow
         public int[] disciplineXp = new int[DisciplineCount];
         public int races;
         public int wins;
+        public bool arrived;
         [SerializeField] private string[] ownedVehicleIds = Array.Empty<string>();
         // Indexed by Discipline. A missing selection uses that discipline's stock vehicle.
         [SerializeField] private string[] selectedVehicleIds = new string[DisciplineCount];
@@ -81,18 +82,26 @@ namespace BurnWindow
             return false;
         }
 
-        internal bool Select(Vehicle vehicle)
+        internal bool Select(Vehicle vehicle) => Select(vehicle, completeArrival: false);
+
+        internal bool CompleteArrival(Discipline discipline) =>
+            Select(VehicleCatalog.Stock(discipline), completeArrival: true);
+
+        private bool Select(Vehicle vehicle, bool completeArrival)
         {
             if (!IsOwned(vehicle))
                 return false;
 
             int index = (int)vehicle.Discipline;
             string previous = selectedVehicleIds[index];
+            bool previouslyArrived = arrived;
             selectedVehicleIds[index] = vehicle.Id;
+            arrived |= completeArrival;
             if (Save())
                 return true;
 
             selectedVehicleIds[index] = previous;
+            arrived = previouslyArrived;
             return false;
         }
 
@@ -173,7 +182,17 @@ namespace BurnWindow
             {
                 string path = GameProfile.CareerPath;
                 if (File.Exists(path))
-                    JsonUtility.FromJsonOverwrite(File.ReadAllText(path), profile);
+                {
+                    string json = File.ReadAllText(path);
+                    JsonUtility.FromJsonOverwrite(json, profile);
+                    if (!profile.arrived && (profile.races > 0 || profile.credits > 0 || profile.careerXp > 0 ||
+                        (profile.disciplineXp != null && Array.Exists(profile.disciplineXp, xp => xp > 0))))
+                    {
+                        // Overwrite keeps this default when the legacy JSON has no arrived field.
+                        profile.arrived = true;
+                        JsonUtility.FromJsonOverwrite(json, profile);
+                    }
+                }
             }
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException)
             {
@@ -195,6 +214,7 @@ namespace BurnWindow
             try
             {
                 string path = GameProfile.CareerPath;
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
                 string pending = path + ".pending";
                 File.WriteAllText(pending, JsonUtility.ToJson(this, true));
                 if (File.Exists(path))

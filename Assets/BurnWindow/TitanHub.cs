@@ -27,7 +27,9 @@ namespace BurnWindow
         private static bool tug = true;
         private static bool verniers = true;
 
-        private static readonly (Discipline Kind, string Label)[] GarageDisciplines =
+        private enum CareerSection { Competitor, Garage }
+
+        private static readonly (Discipline Kind, string Label)[] CareerDisciplines =
         {
             (Discipline.Atmospheric, "Atmospheric"), (Discipline.Orbital, "Orbital"),
             (Discipline.AntiGrav, "Anti-Grav"), (Discipline.Ground, "Ground")
@@ -39,8 +41,9 @@ namespace BurnWindow
         private TitanSeason season;
         private int row;
         private int raceRow;
-        private bool competitorOpen;
-        private bool garageOpen;
+        private CareerSection? careerSection;
+        private bool arrivalOpen;
+        private int arrivalDiscipline;
         private bool branch;
         private string message;
         private bool confirmingDelete;
@@ -49,7 +52,7 @@ namespace BurnWindow
         private CraftPortraits portraits;
         internal bool LineupOpen => lineup != null;
 
-        private bool RacePageOpen => !competitorOpen && !garageOpen;
+        private bool RacePageOpen => !arrivalOpen && !careerSection.HasValue;
         private bool Combined => Kind == ChampionshipKind.Combined;
         private bool Ground => Kind == ChampionshipKind.Ground;
         private bool Antigravity => Kind == ChampionshipKind.Antigravity;
@@ -76,6 +79,13 @@ namespace BurnWindow
 
         internal void Open()
         {
+            if (!TrialVerification.Active && !CareerProfile.Current.arrived)
+            {
+                arrivalOpen = true;
+                arrivalDiscipline = 0;
+                message = null;
+                return;
+            }
             SelectPage(Tab, Kind);
         }
 
@@ -91,7 +101,8 @@ namespace BurnWindow
 
         internal void SelectPage(TitanMode mode, ChampionshipKind kind)
         {
-            competitorOpen = garageOpen = false;
+            arrivalOpen = false;
+            careerSection = null;
             Tab = mode;
             bool available = kind switch
             {
@@ -120,19 +131,27 @@ namespace BurnWindow
             RebuildActions();
         }
 
-        private void ToggleCompetitor() => SetSidePage(!competitorOpen, false);
-
-        private void ToggleGarage() => SetSidePage(false, !garageOpen);
-
-        private void SetSidePage(bool competitor, bool garage)
+        private void SetCareerSection(CareerSection? section)
         {
+            if (section == careerSection)
+                return;
             if (RacePageOpen)
                 raceRow = row;
-            competitorOpen = competitor;
-            garageOpen = garage;
+            careerSection = section;
             row = RacePageOpen ? raceRow : 0;
             confirmingDelete = false;
             RebuildActions();
+        }
+
+        private void ConfirmArrival()
+        {
+            if (!CareerProfile.Current.CompleteArrival(CareerDisciplines[arrivalDiscipline].Kind))
+            {
+                message = "Could not save registration. Try again.";
+                return;
+            }
+
+            SelectPage(TitanMode.ModifiedTrial, DisciplineAt(TitanMode.ModifiedTrial, arrivalDiscipline));
         }
 
         private void Reload()
@@ -196,14 +215,25 @@ namespace BurnWindow
                 return;
             }
 
+            int direction = (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true ? 1 : 0) -
+                (Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true ? 1 : 0);
+            if (arrivalOpen)
+            {
+                int count = CareerDisciplines.Length;
+                arrivalDiscipline = (arrivalDiscipline + direction + count) % count;
+                if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || pad?.buttonSouth.wasPressedThisFrame == true)
+                    ConfirmArrival();
+                return;
+            }
+
             if (Input.GetKeyDown(KeyCode.F2) || pad?.buttonNorth.wasPressedThisFrame == true)
             {
-                ToggleCompetitor();
+                SetCareerSection(careerSection == CareerSection.Competitor ? null : CareerSection.Competitor);
                 return;
             }
             if (Input.GetKeyDown(KeyCode.F3) || pad?.buttonWest.wasPressedThisFrame == true)
             {
-                ToggleGarage();
+                SetCareerSection(careerSection == CareerSection.Garage ? null : CareerSection.Garage);
                 return;
             }
 
@@ -212,18 +242,16 @@ namespace BurnWindow
             if (page != 0)
                 SelectPage((TitanMode)(((int)Tab + page + 3) % 3), Kind);
 
-            int direction = (Input.GetKeyDown(KeyCode.RightArrow) || pad?.dpad.right.wasPressedThisFrame == true ? 1 : 0) -
-                (Input.GetKeyDown(KeyCode.LeftArrow) || pad?.dpad.left.wasPressedThisFrame == true ? 1 : 0);
             if (RacePageOpen && direction != 0)
             {
                 int index = Ground ? 3 : Kind == ChampionshipKind.Titan ? 0 : Kind == ChampionshipKind.Orbital ? 1 : 2;
                 int count = Tab == TitanMode.ModifiedTrial ? 4 : 3;
-                SelectPage(Tab, DisciplineAt((index + direction + count) % count));
+                SelectPage(Tab, DisciplineAt(Tab, (index + direction + count) % count));
             }
             int move = (Input.GetKeyDown(KeyCode.DownArrow) || pad?.dpad.down.wasPressedThisFrame == true ? 1 : 0) -
                 (Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0);
             row = Mathf.Clamp(row + move, 0, actions.Count - 1);
-            if (competitorOpen && direction != 0)
+            if (careerSection == CareerSection.Competitor && direction != 0)
                 InvokeAction(row, previous: direction < 0);
             else if ((Input.GetKeyDown(KeyCode.Return) || pad?.buttonSouth.wasPressedThisFrame == true) && actions[row].Enabled)
                 InvokeAction(row);
@@ -244,12 +272,14 @@ namespace BurnWindow
         private void RebuildActions()
         {
             actions.Clear();
-            if (competitorOpen)
+            if (arrivalOpen)
+                return;
+            if (careerSection == CareerSection.Competitor)
             {
                 BuildCompetitorActions();
                 return;
             }
-            if (garageOpen)
+            if (careerSection == CareerSection.Garage)
             {
                 BuildGarageActions();
                 return;
@@ -282,7 +312,7 @@ namespace BurnWindow
         private void BuildGarageActions()
         {
             CareerProfile profile = CareerProfile.Current;
-            foreach (var discipline in GarageDisciplines)
+            foreach (var discipline in CareerDisciplines)
             {
                 foreach (Vehicle vehicle in VehicleCatalog.For(discipline.Kind))
                 {
@@ -314,13 +344,16 @@ namespace BurnWindow
             confirmingDelete = false;
             bool deleted = DevPanel.DeleteAllSaves();
             ResetSelection();
-            SelectPage(Tab, Kind);
+            if (deleted)
+                Open();
+            else
+                SelectPage(Tab, Kind);
             message = deleted ? "All saves deleted." : "Saves could not be deleted. Close other programs using them and try again.";
         }
 
-        private ChampionshipKind DisciplineAt(int index) => index switch
+        private static ChampionshipKind DisciplineAt(TitanMode mode, int index) => index switch
         {
-            2 when Tab != TitanMode.Championship => ChampionshipKind.Antigravity,
+            2 when mode != TitanMode.Championship => ChampionshipKind.Antigravity,
             3 => ChampionshipKind.Ground,
             _ => (ChampionshipKind)index
         };
@@ -677,13 +710,17 @@ namespace BurnWindow
 
             float x = (w - 1010f) * .5f;
             float y = (h - 576f) * .5f;
+            if (arrivalOpen)
+            {
+                DrawArrival(x + 185, y + 138);
+                RetroConsole.DrawScanlines(new Rect(0, 0, w, h));
+                return;
+            }
 
             Title(new Rect(x, y + 1, 740, 65), GameProfile.Title, 44, RetroConsole.Ivory);
             Label(new Rect(x + 518, y + 40, 492, 26), CareerProfile.Current.Summary, 15, RetroConsole.Amber);
-            if (RetroConsole.Button(new Rect(x + 610, y + 3, 195, 34), "Garage / F3 or X", garageOpen) && !DevPanel.BlocksControls)
-                ToggleGarage();
-            if (RetroConsole.Button(new Rect(x + 815, y + 3, 195, 34), "Competitor  /  F2 or Y", competitorOpen) && !DevPanel.BlocksControls)
-                ToggleCompetitor();
+            if (RetroConsole.Button(new Rect(x + 815, y + 3, 195, 34), "Career Home", careerSection.HasValue) && !DevPanel.BlocksControls)
+                SetCareerSection(careerSection.HasValue ? null : CareerSection.Competitor);
             string[] pages = { "CHAMPIONSHIP", "TIME TRIALS", "CUSTOM CUPS" };
             for (int i = 0; i < pages.Length; i++)
                 if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], RacePageOpen && (int)Tab == i) && !DevPanel.BlocksControls)
@@ -695,17 +732,45 @@ namespace BurnWindow
                     : new[] { "Atmospheric", "Orbital", Tab == TitanMode.Championship ? "Combined circuit" : "Anti-Grav" };
                 float buttonWidth = 498f / disciplines.Length;
                 for (int i = 0; i < disciplines.Length; i++)
-                    if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)
-                        SelectPage(Tab, DisciplineAt(i));
+                {
+                    ChampionshipKind kind = DisciplineAt(Tab, i);
+                    if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == kind) && !DevPanel.BlocksControls)
+                        SelectPage(Tab, kind);
+                }
+            }
+            else
+            {
+                if (RetroConsole.Button(new Rect(x + 518, y + 73, 220, 34), "Competitor / F2 or Y", careerSection == CareerSection.Competitor) && !DevPanel.BlocksControls)
+                    SetCareerSection(CareerSection.Competitor);
+                if (RetroConsole.Button(new Rect(x + 748, y + 73, 220, 34), "Garage / F3 or X", careerSection == CareerSection.Garage) && !DevPanel.BlocksControls)
+                    SetCareerSection(CareerSection.Garage);
             }
 
-            if (garageOpen ? DrawGarage(x, y + 127) : DrawRaceOrCompetitor(x, y))
+            if (careerSection == CareerSection.Garage ? DrawGarage(x, y + 127) : DrawRaceOrCompetitor(x, y))
                 return;
             if (RacePageOpen && message != null)
                 Label(new Rect(x, y + 515, 880, 31), message, 15, RetroConsole.Amber);
             if (RetroConsole.Button(new Rect(x + 900, y + 515, 110, 31), "QUIT") && !DevPanel.BlocksControls)
                 Application.Quit();
             RetroConsole.DrawScanlines(new Rect(0, 0, w, h));
+        }
+
+        private void DrawArrival(float x, float y)
+        {
+            RetroConsole.Panel(new Rect(x, y, 640, 280), strong: true);
+            Title(new Rect(x + 24, y + 20, 592, 36), "Welcome to Titan.", 27, RetroConsole.Amber);
+            Line(x + 24, y + 60, "Huygens City, OSR registration desk.");
+            Line(x + 24, y + 94, $"Competitor   /   {CareerProfile.Current.competitorName}", 18, RetroConsole.Ivory);
+            Line(x + 24, y + 129, "Choose your first discipline   /   Left or Right");
+            for (int i = 0; i < CareerDisciplines.Length; i++)
+                if (RetroConsole.Button(new Rect(x + 24 + i * 150, y + 161, 142, 34), CareerDisciplines[i].Label,
+                    arrivalDiscipline == i) && !DevPanel.BlocksControls)
+                    arrivalDiscipline = i;
+
+            if (message != null)
+                Label(new Rect(x + 24, y + 220, 342, 34), message, 15, RetroConsole.Amber);
+            if (RetroConsole.Button(new Rect(x + 378, y + 220, 238, 34), "Confirm / Enter or A") && !DevPanel.BlocksControls)
+                ConfirmArrival();
         }
 
         private bool DrawAction(int index, Rect rect)
@@ -725,9 +790,9 @@ namespace BurnWindow
         private bool DrawGarage(float x, float y)
         {
             int index = 0;
-            for (int i = 0; i < GarageDisciplines.Length; i++)
+            for (int i = 0; i < CareerDisciplines.Length; i++)
             {
-                var discipline = GarageDisciplines[i];
+                var discipline = CareerDisciplines[i];
                 float left = x + i % 2 * 512;
                 float top = y + i / 2 * 194;
                 RetroConsole.Panel(new Rect(left, top, 498, 178), strong: true);
@@ -753,7 +818,7 @@ namespace BurnWindow
                 if (DrawAction(i, new Rect(x + 16, y + 145 + i * 40, 450, 32)))
                     return true;
 
-            if (competitorOpen)
+            if (careerSection == CareerSection.Competitor)
             {
                 RetroConsole.Fill(new Rect(x + 434, y + 234, 16, 14), CareerProfile.Palette[CareerProfile.Current.colorIndex].Value);
                 Line(x + 16, y + 269, "Left / Right to adjust", 14);

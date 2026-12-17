@@ -38,6 +38,13 @@ namespace BurnWindow
 
         internal static bool Has(string flag) => Array.IndexOf(Arguments, flag) >= 0;
 
+        // Some smoke runs return to the hub after Boot stops intercepting it.
+        internal static bool Active => Has("-trial-verification-folder") || Has("-legacy-profile-for-verification") ||
+            Has("-legacy-motorcycle-turning-fixture") || Has("-titan-alt-lines") || Has("-arcade-difficulty") ||
+            Has("-kestrel-easy") || Has("-kestrel-hard") || MotorcycleDynamicsSmoke || Array.Exists(Arguments, argument =>
+                argument.StartsWith("-", StringComparison.Ordinal) && argument.EndsWith("-smoke", StringComparison.Ordinal)) ||
+            Folder != null;
+
         internal static bool KestrelSmoke => Has("-kestrel-trial-smoke") || Has("-kestrel-arcade-smoke");
         internal static bool SwitchyardSmoke => Has("-switchyard-trial-smoke") || Has("-switchyard-arcade-smoke");
         internal static bool HoverSmoke => KestrelSmoke || SwitchyardSmoke || Has("-breakwater-trial-smoke") || Has("-breakwater-arcade-smoke");
