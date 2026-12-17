@@ -265,10 +265,12 @@ namespace BurnWindow
                 DrawLapResults(width, y + 58, timing);
         }
 
-        internal bool DrawTimeTrialReturn(float width, float height, TimedGates timing)
+        internal bool DrawTimeTrialReturn(float width, float height, TimedGates timing, string resultMessage = null)
         {
             float y = height * .20f + (timing.LapCount > 1 ? 118f : 48f);
             string label = TrialInput.Pad == null ? "Return to Hub  [Enter]" : "Return to Hub  [Cross]";
+            if (resultMessage != null)
+                Text(new Rect(0, y + 38f, width, 23), resultMessage, 14, alert, TextAnchor.MiddleCenter);
             return RetroConsole.Button(new Rect(width * .5f - 120f, y, 240f, 35f), label, selected: true);
         }
 

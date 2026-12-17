@@ -14,6 +14,7 @@ namespace BurnWindow
         private static string folder;
         private static bool started;
         private static bool returningFromSolo;
+        private static Gamepad antigravityChampionshipPad;
         private bool orbitalFeedbackFailed;
 
         internal static string Folder
@@ -29,6 +30,7 @@ namespace BurnWindow
                 else if (Has("-blackshore-smoke") || Has("-red-meridian-smoke") || Has("-trial-menu-smoke") ||
                          Has("-blackshore-arcade-smoke") || Has("-red-meridian-arcade-smoke") || TitanVerification.Active ||
                          Has("-titan-modified-smoke") || Has("-orbital-championship-smoke") || CombinedVerification.Active ||
+                         TitanVerification.AntigravityActive ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") || HoverSmoke || GroundSmoke || GroundArcadeSmoke || CitySmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
@@ -123,6 +125,51 @@ namespace BurnWindow
             yield return WaitForScene(scene);
             if (SceneManager.GetActiveScene().name != scene)
                 Fail($"The Racing Hub did not launch {scene}.");
+        }
+
+        internal static IEnumerator StartHoverChampionship()
+        {
+            yield return null;
+            bool firstVisit = antigravityChampionshipPad == null;
+            if (firstVisit)
+            {
+                antigravityChampionshipPad = InputSystem.AddDevice<Gamepad>();
+                antigravityChampionshipPad.MakeCurrent();
+                yield return PressButton(antigravityChampionshipPad, GamepadButton.DpadRight);
+            }
+            else
+            {
+                // Loading the race can destroy the menu coroutine before it releases South.
+                antigravityChampionshipPad.MakeCurrent();
+                InputSystem.QueueStateEvent(antigravityChampionshipPad, new GamepadState());
+                yield return null;
+                yield return null;
+            }
+
+            if (TitanHub.Tab != TitanMode.Championship || TitanHub.Kind != ChampionshipKind.Antigravity)
+            {
+                TitanVerification.FailAntigravity("The hub did not open the Anti-Grav championship.");
+                yield break;
+            }
+            TitanSeason season = new TitanSeasonStore(ChampionshipKind.Antigravity).Read();
+            if (!season.HasSchedule || (firstVisit && season.round != 0))
+            {
+                TitanVerification.FailAntigravity("The smoke run needs a fresh Anti-Grav schedule.");
+                yield break;
+            }
+            if (season.round == season.results.Length)
+            {
+                Debug.Log("ANTIGRAV CHAMPIONSHIP SMOKE PASS");
+                Application.Quit(0);
+                yield break;
+            }
+
+            string scene = HoverCourse.Tracks[season.schedule[season.round]].Scene;
+            yield return PressButton(antigravityChampionshipPad, GamepadButton.South);
+            yield return WaitForScene(scene);
+            if (SceneManager.GetActiveScene().name != scene)
+                TitanVerification.FailAntigravity($"The hub did not launch round {season.round + 1} at {scene}. " +
+                    $"Active scene was {SceneManager.GetActiveScene().name}.");
         }
 
         private static int CircuitIndex(string flag)

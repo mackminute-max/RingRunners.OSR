@@ -2,12 +2,60 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace BurnWindow
 {
     internal static class TitanVerification
     {
         internal static bool Active => TrialVerification.Has("-titan-championship-smoke") || TrialVerification.Has("-titan-cup-smoke");
+        internal static bool AntigravityActive => TrialVerification.Has("-antigrav-championship-smoke");
+
+        internal static bool VerifyAntigravityRound(HoverSeasonEvent entry, ArcadeRace race, bool settled)
+        {
+            const ChampionshipKind kind = ChampionshipKind.Antigravity;
+            var store = new TitanSeasonStore(kind);
+            TitanSeason season = store.Read();
+            TitanResult result = season.results[entry.Round];
+            TimedGates timing = race.Player.Timing;
+            if (!settled || !timing.Finished || timing.SkippedGates != 0 || season.round != entry.Round + 1 ||
+                season.committed || result?.route != entry.Route || !result.MatchesField(ArcadeRace.DefaultRivals) ||
+                !season.schedule.SequenceEqual(ChampionshipSchedule.Draw(kind, seasonId: entry.Season)) ||
+                entry.Settle(result) ||
+                SceneManager.GetActiveScene().name != HoverCourse.Tracks[entry.Route].Scene)
+                return FailAntigravity($"Round {entry.Round + 1} did not finish or settle correctly.");
+
+            int[] points = { 10, 7, 5, 3 };
+            var standings = TitanResult.Standings(season.results, rivalIds: season.Lineup);
+            foreach (var standing in standings)
+            {
+                int expected = season.results.Take(season.round).Sum(round =>
+                {
+                    int place = Array.FindIndex(round.order, pilot => pilot.id == standing.Pilot && pilot.finished);
+                    return place >= 0 ? points[place] : 0;
+                });
+                if (standing.Points != expected)
+                    return FailAntigravity($"Points did not match race results for {ArcadeRace.Names[standing.Pilot]}.");
+            }
+
+            (int credits, int xp) = season.Closed ? SeasonRewards.ForPlace(season.Place(), season.WonTitle) : (0, 0);
+            CareerProfile career = CareerProfile.Load();
+            if (career.credits != credits || career.careerXp != xp || career.races != 0 ||
+                career.disciplineXp[(int)Discipline.AntiGrav] != xp || career.disciplineXp[(int)Discipline.Orbital] != 0 ||
+                career.disciplineXp[(int)Discipline.Atmospheric] != 0 || career.SeasonTitles(kind) != (season.WonTitle ? 1 : 0) ||
+                !File.Exists(Path.Combine(TrialVerification.Folder, HoverSeasonEvent.SaveFile)))
+                return FailAntigravity("The season save or career payout was incorrect.");
+
+            Debug.Log($"ANTIGRAV ROUND {season.round}: {HoverCourse.Tracks[entry.Route].Scene}, P{result.Place + 1}, {result.Player.time:F2}s.");
+            return true;
+        }
+
+        internal static bool FailAntigravity(string message)
+        {
+            Debug.LogError("ANTIGRAV CHAMPIONSHIP SMOKE FAILED: " + message);
+            Application.Quit(1);
+            return false;
+        }
 
         internal static void Begin()
         {
@@ -28,10 +76,23 @@ namespace BurnWindow
             }
 
             TitanSeason season = store.Read();
-            if (season.round == 0 && (!VerifySettlementRecovery() || !VerifyLegacySchedule() || !VerifyScheduleDraw()))
+            if (season.round == 0)
             {
-                Fail("A stock entry did not recover from a DNF or settlement was duplicated.");
-                return;
+                if (!VerifySettlementRecovery())
+                {
+                    Fail("A stock entry did not recover from a DNF or settlement was duplicated.");
+                    return;
+                }
+                if (!VerifyLegacySchedule())
+                {
+                    Fail("A legacy championship save did not migrate correctly.");
+                    return;
+                }
+                if (!VerifyScheduleDraw())
+                {
+                    Fail("A championship schedule did not match its course rules.");
+                    return;
+                }
             }
 
             if (!season.committed)
@@ -242,9 +303,10 @@ namespace BurnWindow
 
         private static bool VerifyScheduleDraw()
         {
+            const int seed = 25;
             foreach (ChampionshipKind kind in Enum.GetValues(typeof(ChampionshipKind)))
             {
-                int[] rounds = ChampionshipSchedule.Draw(kind, new System.Random(25));
+                int[] rounds = ChampionshipSchedule.Draw(kind, new System.Random(seed));
                 if (rounds.Length != ChampionshipSchedule.RoundCount(kind))
                     return false;
 
@@ -252,6 +314,13 @@ namespace BurnWindow
                 {
                     if (!ChampionshipSchedule.IsRoute(kind, round, rounds[round]))
                         return false;
+                }
+
+                if (kind == ChampionshipKind.Antigravity)
+                {
+                    if (!rounds.SequenceEqual(ChampionshipSchedule.Draw(kind, seasonId: seed)))
+                        return false;
+                    continue;
                 }
 
                 foreach (bool orbital in new[] { false, true })

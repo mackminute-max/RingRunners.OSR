@@ -16,7 +16,7 @@ namespace BurnWindow
         private const int MaxLevel = 50;
         private const int MaxNumber = 99;
         private const int DisciplineCount = 4;
-        private const int SeasonKindCount = (int)ChampionshipKind.Combined + 1;
+        private const int SeasonKindCount = (int)ChampionshipKind.Antigravity + 1;
 
         private static readonly string[] PresetNames =
         {
@@ -47,7 +47,7 @@ namespace BurnWindow
         [SerializeField] private string[] ownedVehicleIds = Array.Empty<string>();
         // Indexed by Discipline. A missing selection uses that discipline's stock vehicle.
         [SerializeField] private string[] selectedVehicleIds = new string[DisciplineCount];
-        // Indexed by ChampionshipKind for Titan, Orbital and Combined.
+        // Indexed by ChampionshipKind.
         [SerializeField] private int[] lastPaidSeason = new int[SeasonKindCount];
         [SerializeField] private int[] seasonTitles = new int[SeasonKindCount];
 
@@ -168,10 +168,15 @@ namespace BurnWindow
 
             profile.credits += season.payoutCredits;
             profile.careerXp += season.payoutXp;
-            int atmosphericXp = kind == ChampionshipKind.Titan ? season.payoutXp :
-                kind == ChampionshipKind.Combined ? season.payoutXp / 2 : 0;
-            profile.disciplineXp[(int)Discipline.Atmospheric] += atmosphericXp;
-            profile.disciplineXp[(int)Discipline.Orbital] += season.payoutXp - atmosphericXp;
+            if (kind == ChampionshipKind.Antigravity)
+                profile.disciplineXp[(int)Discipline.AntiGrav] += season.payoutXp;
+            else
+            {
+                int atmosphericXp = kind == ChampionshipKind.Titan ? season.payoutXp :
+                    kind == ChampionshipKind.Combined ? season.payoutXp / 2 : 0;
+                profile.disciplineXp[(int)Discipline.Atmospheric] += atmosphericXp;
+                profile.disciplineXp[(int)Discipline.Orbital] += season.payoutXp - atmosphericXp;
+            }
             if (season.WonTitle)
                 profile.seasonTitles[index]++;
             profile.lastPaidSeason[index] = season.id;
