@@ -14,11 +14,11 @@ namespace BurnWindow
         private static int orbitalTrial = -1;
         private static int hoverTrack;
         internal static bool GroundMotorcycle { get; private set; }
-        private static readonly (string Scene, string Record, string Name, string Description, bool Sprint)[] HoverTracks =
+        private static readonly (string Scene, string Record, string Description)[] HoverTracks =
         {
-            (TrialCourses.Breakwater, TrialCourses.BreakwaterRecord, HoverCourse.BreakwaterName, "Banked causeway, rising crest and tight pier hairpin.", false),
-            (TrialCourses.Kestrel, TrialCourses.KestrelRecord, HoverCourse.KestrelName, "Banked S, transfer jump and downhill compression.", false),
-            (TrialCourses.Switchyard, TrialCourses.SwitchyardRecord, HoverCourse.SwitchyardName, "Tight service cut or wide bypass. Merge before the finish.", true)
+            (TrialCourses.Breakwater, TrialCourses.BreakwaterRecord, "Banked causeway, rising crest and tight pier hairpin."),
+            (TrialCourses.Kestrel, TrialCourses.KestrelRecord, "Banked S, transfer jump and downhill compression."),
+            (TrialCourses.Switchyard, TrialCourses.SwitchyardRecord, "Tight service cut or wide bypass. Merge before the finish.")
         };
         private static bool titanModified;
         private static bool orbitalModified;
@@ -28,6 +28,7 @@ namespace BurnWindow
         private static bool verniers = true;
 
         private readonly List<(string Label, bool Enabled, Action Select)> actions = new();
+        private readonly List<RaceEvent> courses = new();
         private TitanSeasonStore store;
         private TitanSeason season;
         private int row;
@@ -92,8 +93,17 @@ namespace BurnWindow
             row = 0;
             branch = false;
             message = null;
+            courses.Clear();
             if (Tab == TitanMode.Championship)
                 Reload();
+            else
+                courses.AddRange(RaceEvent.For(Kind switch
+                {
+                    ChampionshipKind.Orbital => Discipline.Orbital,
+                    ChampionshipKind.Antigravity => Discipline.AntiGrav,
+                    ChampionshipKind.Ground => Discipline.Ground,
+                    _ => Discipline.Atmospheric
+                }));
             RebuildActions();
         }
 
@@ -220,12 +230,14 @@ namespace BurnWindow
 
         private void DrawGroundEvent(float x, float y)
         {
-            Title(new Rect(x, y, 472, 27), GroundCourse.Name, 23, RetroConsole.Amber);
+            RaceEvent race = courses[0];
+            Title(new Rect(x, y, 472, 27), race.Name, 23, RetroConsole.Amber);
             Line(x, y + 38, "SOLO  /  POINT TO POINT", 17);
-            Line(x, y + 72, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
+            Line(x, y + 69, EventLocation(race));
+            Line(x, y + 102, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
                 GroundCourse.Car + "  /  STOCK RWD");
-            Line(x, y + 109, "Uphill sweepers, a blind crest and downhill braking.");
-            Line(x, y + 147, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
+            Line(x, y + 135, "Uphill sweepers, a blind crest and downhill braking.");
+            Line(x, y + 170, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
             Title(new Rect(x, y + 209, 472, 27), VesperCity.Name, 20, RetroConsole.Amber);
             Line(x, y + 245, "FREE ROAM  /  TITAN DOME CITY");
             Line(x, y + 279, "Five districts connected by streets and elevated freeways.");
@@ -234,12 +246,13 @@ namespace BurnWindow
         private void BuildHoverActions()
         {
             bool solo = Tab == TitanMode.ModifiedTrial;
-            var track = HoverTracks[hoverTrack];
+            RaceEvent race = CourseFor(hoverTrack);
+            var track = HoverTracks[race.CourseIndex];
             string scene = track.Scene;
             ArcadeDifficulty difficulty = RaceLaunch.DifficultyFor(scene);
             Add(solo ? "Start solo time trial" : "Start Arcade race", () =>
                 RaceLaunch.Load(scene, solo ? RaceMode.TimeTrial : RaceMode.Arcade));
-            Add($"Course   /   {track.Name}", () => hoverTrack = (hoverTrack + 1) % HoverTracks.Length);
+            Add($"Course   /   {race.Name}", () => hoverTrack = NextCourse(hoverTrack));
             if (solo)
                 modifiedBest = new TrialRecordStore(track.Record, TrialVerification.Folder).Read();
             else
@@ -250,14 +263,15 @@ namespace BurnWindow
         private void DrawHoverEvent(float x, float y)
         {
             bool solo = Tab == TitanMode.ModifiedTrial;
-            var track = HoverTracks[hoverTrack];
-            Title(new Rect(x, y, 472, 27), track.Name, 23, RetroConsole.Amber);
-            string format = track.Sprint ? "POINT TO POINT" : $"{HoverCourse.Laps} LAPS";
+            RaceEvent race = CourseFor(hoverTrack);
+            Title(new Rect(x, y, 472, 27), race.Name, 23, RetroConsole.Amber);
+            string format = race.Format == EventFormat.Circuit ? $"{race.Laps} LAPS" : "POINT TO POINT";
             Line(x, y + 38, $"{(solo ? "SOLO" : "ARCADE / FOUR RACERS")}  /  {format}", 17);
-            Line(x, y + 72, HoverCourse.Chassis + "  /  STOCK");
-            Line(x, y + 109, track.Description);
+            Line(x, y + 69, EventLocation(race));
+            Line(x, y + 102, HoverCourse.Chassis + "  /  STOCK");
+            Line(x, y + 135, HoverTracks[race.CourseIndex].Description);
             if (solo)
-                Line(x, y + 147, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
+                Line(x, y + 170, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
         }
 
         private int RouteForRound(int round) => season.schedule[round];
@@ -402,10 +416,10 @@ namespace BurnWindow
                 else if (Orbital) orbit.Launch();
                 else titan.Launch();
             });
-            Add($"Course   /   {CourseName(route)}", () =>
+            Add($"Course   /   {CourseFor(route).Name}", () =>
             {
-                if (Orbital) orbitalTrial = NextRoute(orbitalTrial);
-                else titanTrial = NextRoute(titanTrial);
+                if (Orbital) orbitalTrial = NextCourse(orbitalTrial);
+                else titanTrial = NextCourse(titanTrial);
             });
             Add($"Specification   /   {(Modified ? "Modified" : "Stock")}", () =>
             {
@@ -421,18 +435,17 @@ namespace BurnWindow
             }
         }
 
-        private int NextRoute(int index) => Orbital ? (index + 2) % (OrbitalSeasonCourses.All.Length + 1) - 1 :
-            (index + 1) % TitanRoutes.All.Length;
+        private RaceEvent CourseFor(int index) => courses.Find(race => race.CourseIndex == index);
 
-        private string CourseName(int route) => Orbital ? (route < 0 ? OrbitalSeasonCourses.Standalone : OrbitalSeasonCourses.All[route]).Name :
-            TitanRoutes.All[route].Name;
+        private int NextCourse(int index) =>
+            courses[(courses.FindIndex(race => race.CourseIndex == index) + 1) % courses.Count].CourseIndex;
 
         private void BuildCupActions()
         {
             TitanCup cup = Cup;
             if (cup.Started && cup.Round < cup.Routes.Length)
             {
-                Add($"Race {cup.Round + 1}   /   {CourseName(cup.Routes[cup.Round])}", () => LaunchCup(false));
+                Add($"Race {cup.Round + 1}   /   {CourseFor(cup.Routes[cup.Round]).Name}", () => LaunchCup(false));
                 Add("Reset cup and edit itinerary", cup.Cancel);
                 return;
             }
@@ -441,7 +454,7 @@ namespace BurnWindow
             for (int i = 0; i < cup.Routes.Length; i++)
             {
                 int leg = i;
-                Add($"Race {i + 1}   /   {CourseName(cup.Routes[i])}", () => cup.Routes[leg] = NextRoute(cup.Routes[leg]));
+                Add($"Race {i + 1}   /   {CourseFor(cup.Routes[i]).Name}", () => cup.Routes[leg] = NextCourse(cup.Routes[leg]));
             }
             Add($"AI difficulty   /   {cup.Difficulty}", () => cup.Difficulty = (ArcadeDifficulty)(((int)cup.Difficulty + 1) % 3));
             Add($"Chassis   /   {(Orbital ? cup.OrbitalBuild.Chassis : cup.Build.Chassis)}", () =>
@@ -629,12 +642,13 @@ namespace BurnWindow
         private void DrawTrial(float x, float y)
         {
             int id = Orbital ? orbitalTrial : titanTrial;
-            Title(new Rect(x, y, 472, 26), CourseName(id), 23, RetroConsole.Amber);
-            int laps = Orbital ? OrbitalSeasonCourses.ForRoute(id).Laps : TitanRoutes.All[id].Laps;
+            RaceEvent race = CourseFor(id);
+            Title(new Rect(x, y, 472, 26), race.Name, 23, RetroConsole.Amber);
             string specification = Modified ? "MODIFIED" : "STOCK";
-            string format = laps > 1 ? $"{laps} LAPS" : "POINT TO POINT";
+            string format = race.Laps > 1 ? $"{race.Laps} LAPS" : "POINT TO POINT";
             Line(x, y + 38, $"SOLO  /  {format}  /  {specification}", 17);
-            Line(x, y + 74, Orbital ? (id < 0 ? OrbitalSeasonCourses.Standalone : OrbitalSeasonCourses.All[id]).Description :
+            Line(x, y + 69, EventLocation(race));
+            Line(x, y + 99, Orbital ? OrbitalSeasonCourses.ForRoute(id).Description :
                 TitanRoutes.All[id].Description, 14);
             Line(x, y + 132, modifiedBest == null ? "No best for this configuration" :
                 $"Personal best   {TimeText(modifiedBest.OfficialTime)}", 20, RetroConsole.Ivory);
@@ -647,7 +661,10 @@ namespace BurnWindow
                 "CUP COMPLETE" : $"RACE {cup.Round + 1} OF {cup.Routes.Length}";
             Title(new Rect(x, y, 472, 26), heading, 23, RetroConsole.Amber);
             for (int i = 0; i < cup.Routes.Length; i++)
-                Line(x, y + 39 + 26 * i, $"{i + 1}   {CourseName(cup.Routes[i])}");
+            {
+                RaceEvent race = CourseFor(cup.Routes[i]);
+                Line(x, y + 39 + 26 * i, $"{i + 1}   {race.Name}   /   {EventLocation(race)}", 14);
+            }
             Line(x, y + 126, $"{cup.Difficulty} AI   /   {(Orbital ? cup.OrbitalBuild.Chassis : cup.Build.Chassis)}");
             if (cup.Started)
                 DrawStandings(x, y + 168, cup.Results, cup.RivalIds);
@@ -663,6 +680,8 @@ namespace BurnWindow
                     entry.Pilot == 0 ? RetroConsole.Amber : RetroConsole.Ivory);
             }
         }
+
+        private static string EventLocation(RaceEvent race) => $"{race.Venue}   /   Tier {race.Tier}";
 
         private static void Line(float x, float y, string text, int size = 16, Color? color = null) =>
             Label(new Rect(x, y, 472, 26), text, size, color ?? RetroConsole.Muted);
