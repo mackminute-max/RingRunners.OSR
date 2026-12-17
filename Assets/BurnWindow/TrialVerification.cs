@@ -32,7 +32,8 @@ namespace BurnWindow
                          Has("-titan-modified-smoke") || Has("-orbital-championship-smoke") || CombinedVerification.Active ||
                          TitanVerification.AntigravityActive || GroundChampionshipSmoke ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
-                         Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") || HoverSmoke || GroundSmoke || GroundArcadeSmoke || CitySmoke)
+                         Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") ||
+                         HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundArcadeSmoke || CitySmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
             }
@@ -56,6 +57,7 @@ namespace BurnWindow
         internal static bool MotorcycleDynamicsSmoke => Has("-copper-ridge-bike-dynamics");
         internal static bool MotorcycleSmoke => Has("-copper-ridge-bike-smoke") || MotorcycleDynamicsSmoke;
         internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
+        internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke");
         internal static bool GroundChampionshipSmoke => Has("-ground-championship-smoke");
 

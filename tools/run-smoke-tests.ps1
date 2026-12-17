@@ -7,6 +7,8 @@
 .NOTES
   Needs an existing Windows build (RingRunners OSR > Build Windows Game in Unity). A test passes
   when the player exits with code 0. Logs go to tools\smoke-logs\<flag>.log.
+  Ground handling records ground-handling.json in the verification folder printed in its log.
+  Copy a measured pre-refactor result to tools\baselines\ground-handling.json to enable comparison.
   Add new flags to $Flags below when a new smoke test is added.
 #>
 param(
@@ -28,6 +30,7 @@ $Flags = @(
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
     "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
+    "-ground-handling-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke"
 )
@@ -46,18 +49,26 @@ $results = @()
 foreach ($flag in $Flags) {
     $log = Join-Path $logDir (($flag -replace "\s.*$","").TrimStart("-") + ".log")
     $extra = @()
+    if ($flag -eq "-ground-handling-smoke") {
+        $extra = @("-nographics")
+        $baseline = Join-Path $PSScriptRoot "baselines\ground-handling.json"
+        if (Test-Path -LiteralPath $baseline -PathType Leaf) {
+            $baselinePath = (Resolve-Path -LiteralPath $baseline).Path
+            $extra += @("-ground-handling-baseline", "`"$baselinePath`"")
+        }
+    }
     if ($flag -eq "-trial-menu-smoke") {
         # Needs both course records saved by earlier sessions in one shared folder.
         $shared = Join-Path ([IO.Path]::GetTempPath()) ("BurnWindowVerification\menu-" + [guid]::NewGuid().ToString("N"))
         foreach ($seed in "-blackshore-smoke", "-red-meridian-smoke") {
-            $sp = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-logFile", "`"$(Join-Path $logDir ('seed' + $seed + '.log'))`"", $seed, "-trial-verification-folder", "`"$shared`"") -PassThru
+            $sp = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-logFile", "`"$(Join-Path $logDir ('seed' + $seed + '.log'))`"", $seed, "-trial-verification-folder", "`"$shared`"") -PassThru -WindowStyle Hidden
             if (-not $sp.WaitForExit($TimeoutSeconds * 1000)) { $sp.Kill() }
         }
         $extra = @("-trial-verification-folder", "`"$shared`"")
     }
     Write-Host "Running $flag ..." -NoNewline
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $Exe -ArgumentList (@("-batchmode", "-logFile", "`"$log`"") + ($flag -split "\s+") + $extra) -PassThru
+    $p = Start-Process -FilePath $Exe -ArgumentList (@("-batchmode", "-logFile", "`"$log`"") + ($flag -split "\s+") + $extra) -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
         $p.Kill(); $status = "TIMEOUT"
     } elseif ($p.ExitCode -eq 0) { $status = "PASS" } else { $status = "FAIL ($($p.ExitCode))" }

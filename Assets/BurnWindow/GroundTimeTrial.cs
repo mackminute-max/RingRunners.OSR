@@ -32,11 +32,18 @@ namespace BurnWindow
         private bool ResultsReady => arcade?.Over ?? timing.Finished;
         private GroundRolloverVerification rollCheck;
         private MotorcycleVerification bikeCheck;
+        private GroundHandlingVerification handlingCheck;
 
         private void Awake()
         {
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.GroundHandlingSmoke)
+            {
+                handlingCheck = new GroundHandlingVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             course = new GroundCourse(transform);
             timing = new TimedGates(course.Gates, allowLapSkip: false);
             seasonEvent = GroundSeasonEvent.Pending;
@@ -187,7 +194,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
+            if (handlingCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
 
             var pad = TrialInput.Pad;
@@ -232,10 +239,15 @@ namespace BurnWindow
 
         private void FixedUpdate()
         {
+            float dt = Time.fixedDeltaTime;
+            if (handlingCheck != null)
+            {
+                handlingCheck.Step(dt);
+                return;
+            }
             if (DevPanel.BlocksControls)
                 return;
 
-            float dt = Time.fixedDeltaTime;
             if (rollCheck != null)
             {
                 rollCheck.Step(dt);
@@ -488,6 +500,9 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
+            if (handlingCheck != null)
+                return;
+
             vehicle.DrawWheels(wheels);
             arcade?.Render();
             ghost?.Draw(Mathf.Clamp(Time.time - Time.fixedTime, 0f, Time.fixedDeltaTime));
