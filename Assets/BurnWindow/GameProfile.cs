@@ -119,6 +119,7 @@ namespace BurnWindow
             RaceLaunch.Reset();
             TitanEvent.Pending = null;
             OrbitalSeasonEvent.Pending = null;
+            HoverSeasonEvent.Pending = null;
             TitanEvent.Cup.Cancel();
             OrbitalSeasonEvent.Cup.Cancel();
             TitanHub.ResetSelection();
@@ -141,7 +142,8 @@ namespace BurnWindow
 
         private static IEnumerable<string> SavedFiles(string root)
         {
-            foreach (string name in new[] { SettingsFile, "titan-championship.json", "orbital-championship.json", "combined-championship.json", CareerProfile.FileName })
+            foreach (string name in new[] { SettingsFile, "titan-championship.json", "orbital-championship.json",
+                "combined-championship.json", HoverSeasonEvent.SaveFile, CareerProfile.FileName })
             {
                 foreach (string suffix in new[] { "", ".pending", ".backup", ".lock" })
                 {

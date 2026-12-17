@@ -13,6 +13,9 @@ namespace BurnWindow
         private HoverPresentation presentation;
         private TimedGates timing;
         private ArcadeRace arcade;
+        private HoverSeasonEvent seasonEvent;
+        private bool retrySettlement;
+        private string settlementError;
         private BreakwaterPilot[] hoverRivals;
         private TrialGhost ghost;
         private HoverControls controls;
@@ -34,30 +37,30 @@ namespace BurnWindow
             view = new BreakwaterView(transform, course);
             craft = new HoverFlight(course, DevPanel.Settings);
             Transform model = view.CreateCraft(0);
+            seasonEvent = HoverSeasonEvent.Pending;
+            HoverSeasonEvent.Pending = null;
             if (RaceLaunch.TakeArcadeDifficulty() is ArcadeDifficulty difficulty)
             {
-                int[] rivals = ArcadeRace.DefaultRivals;
-                hoverRivals = new BreakwaterPilot[]
+                int[] rivals = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
+                hoverRivals = new BreakwaterPilot[rivals.Length];
+                for (int i = 0; i < rivals.Length; i++)
+                    hoverRivals[i] = new BreakwaterPilot(course, view, rivals[i], difficulty);
+                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset);
+                if (seasonEvent == null)
                 {
-                    new BreakwaterPilot(course, view, rivals[0], difficulty),
-                    new BreakwaterPilot(course, view, rivals[1], difficulty),
-                    new BreakwaterPilot(course, view, rivals[2], difficulty)
-                };
-                arcade = new ArcadeRace(timing, hoverRivals, difficulty, TimeLimit, rivals, GridOffset)
-                {
-                    CareerDiscipline = Discipline.AntiGrav,
-                    CareerEvent = RaceEvent.Find(Discipline.AntiGrav, kestrel ? 1 : switchyard ? 2 : 0)
-                };
+                    arcade.CareerDiscipline = Discipline.AntiGrav;
+                    arcade.CareerEvent = RaceEvent.Find(Discipline.AntiGrav, kestrel ? 1 : switchyard ? 2 : 0);
+                }
             }
             else
                 ghost = new TrialGhost(course.Record, timing, TrialGhost.CreateModel(model), TrialVerification.Folder);
 
             presentation = new HoverPresentation(model);
-            smoke = TrialVerification.HoverSmoke;
+            smoke = TrialVerification.HoverSmoke || TitanVerification.AntigravityActive;
             ResetRace();
             if (smoke)
             {
-                if (!VerifyBankPhysics() || (course.IsSprint ? !VerifyFork() : !VerifyHandling()))
+                if (seasonEvent == null && (!VerifyBankPhysics() || (course.IsSprint ? !VerifyFork() : !VerifyHandling())))
                 {
                     Fail("Handling or strict checkpoint verification failed.");
                     return;
@@ -162,8 +165,18 @@ namespace BurnWindow
             }
 
             view.SetGate(arcade?.Player.Retired == true ? -1 : timing.ActiveGateIndex, craft.RouteLocked ? craft.Route : -1);
-            if (smoke && ResultsReady)
-                CheckResult();
+            if (ResultsReady)
+            {
+                if (seasonEvent != null)
+                {
+                    bool settled = SettleRound();
+                    if (TitanVerification.AntigravityActive &&
+                        TitanVerification.VerifyAntigravityRound(seasonEvent, arcade, settled))
+                        ReturnToHub();
+                }
+                else if (smoke)
+                    CheckResult();
+            }
         }
 
         private void LateUpdate()
@@ -213,17 +226,47 @@ namespace BurnWindow
             RaceHud.Antigravity.DrawHover(width, height, craft, rampDistance, routeCue);
             RaceHud.Antigravity.DrawRaceState(width, height, timing, arcade, !launched, false);
             bool returnToHub = ResultsReady && !DevPanel.BlocksControls &&
-                RaceHud.Antigravity.DrawTimeTrialReturn(width, height, timing);
+                RaceHud.Antigravity.DrawTimeTrialReturn(width, height, timing, settlementError);
             GUI.matrix = previous;
             if (returnToHub)
                 ReturnToHub();
         }
 
-        private void ReturnToHub() => TitanHub.ReturnFromRace(arcade == null ? TitanMode.ModifiedTrial : TitanMode.OpenRace,
-            ChampionshipKind.Antigravity);
+        private bool SettleRound()
+        {
+            try
+            {
+                bool settled = seasonEvent.Settle(TitanResult.FromRace(seasonEvent.Route, arcade));
+                retrySettlement = false;
+                settlementError = settled ? null : "Entry already settled or changed.";
+                return settled;
+            }
+            catch (System.Exception error) when (error is System.IO.IOException || error is System.UnauthorizedAccessException)
+            {
+                retrySettlement = true;
+                settlementError = "Results could not be saved. Select Return to Hub to retry.";
+                Debug.LogWarning(error.Message);
+                return false;
+            }
+        }
 
-        bool IRacePauseActions.CanRestart => true;
-        string IRacePauseActions.ResultMessage => null;
+        private void ReturnToHub()
+        {
+            if (retrySettlement)
+            {
+                SettleRound();
+                if (retrySettlement)
+                    return;
+            }
+            if (TitanVerification.AntigravityActive)
+                Time.timeScale = 1f;
+            TitanMode mode = seasonEvent != null ? TitanMode.Championship :
+                arcade == null ? TitanMode.ModifiedTrial : TitanMode.OpenRace;
+            TitanHub.ReturnFromRace(mode, ChampionshipKind.Antigravity);
+        }
+
+        bool IRacePauseActions.CanRestart => seasonEvent == null || !ResultsReady;
+        string IRacePauseActions.ResultMessage => settlementError;
         void IRacePauseActions.RestartRace() => ResetRace();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 

@@ -10,7 +10,12 @@ namespace BurnWindow
         internal static bool OrbitalLeg(ChampionshipKind kind, int round) =>
             kind == ChampionshipKind.Orbital || (kind == ChampionshipKind.Combined && CombinedCircuit.IsOrbital(round));
 
-        internal static int RoundCount(ChampionshipKind kind) => kind == ChampionshipKind.Combined ? CombinedCircuit.RoundCount : TitanSeason.StandardRoundCount;
+        internal static int RoundCount(ChampionshipKind kind) => kind switch
+        {
+            ChampionshipKind.Combined => CombinedCircuit.RoundCount,
+            ChampionshipKind.Antigravity => HoverCourse.ChampionshipRounds,
+            _ => TitanSeason.StandardRoundCount
+        };
 
         internal static int[] Legacy(ChampionshipKind kind) => Enumerable.Range(0, RoundCount(kind)).Select(round => kind switch
         {
@@ -19,8 +24,14 @@ namespace BurnWindow
             _ => TitanRoutes.ChampionshipRoute(round)
         }).ToArray();
 
-        internal static int[] Draw(ChampionshipKind kind, Random random = null)
+        internal static int[] Draw(ChampionshipKind kind, Random random = null, int seasonId = 1)
         {
+            if (kind == ChampionshipKind.Antigravity)
+            {
+                random ??= new Random(seasonId);
+                return Enumerable.Range(0, RoundCount(kind)).Select(_ => random.Next(HoverCourse.Tracks.Length)).ToArray();
+            }
+
             random ??= Random;
             if (kind != ChampionshipKind.Combined)
                 return DrawDiscipline(kind == ChampionshipKind.Orbital, RoundCount(kind), 2, random);
@@ -33,8 +44,13 @@ namespace BurnWindow
             return schedule;
         }
 
-        internal static bool IsRoute(ChampionshipKind kind, int round, int route) => OrbitalLeg(kind, round) ?
-            route >= -1 && route < OrbitalSeasonCourses.All.Length : route >= 0 && route < TitanRoutes.All.Length;
+        internal static bool IsRoute(ChampionshipKind kind, int round, int route)
+        {
+            if (kind == ChampionshipKind.Antigravity)
+                return route >= 0 && route < HoverCourse.Tracks.Length;
+            return OrbitalLeg(kind, round) ? route >= -1 && route < OrbitalSeasonCourses.All.Length :
+                route >= 0 && route < TitanRoutes.All.Length;
+        }
 
         private static int[] DrawDiscipline(bool orbital, int count, int circuits, Random random)
         {

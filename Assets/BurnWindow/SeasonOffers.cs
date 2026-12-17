@@ -35,13 +35,14 @@ namespace BurnWindow
             new(2, "Workshop discount", "Earn a free full service after the race.", freeServices: 1),
             new(3, "Manufacturer trial", "+{1} reputation for finishing the race.", finishReputation: 2)
         };
+        private static readonly Offer[] HoverOffers = { Table[0], Table[2] };
 
         internal static Offer Find(int id) => Array.Find(Table, offer => offer.Id == id);
 
-        internal static Offer[] Draw(int seasonId, int round)
+        internal static Offer[] Draw(int seasonId, int round, ChampionshipKind kind = ChampionshipKind.Titan)
         {
             var random = new Random(unchecked(seasonId * 397 ^ round));
-            var pool = (Offer[])Table.Clone();
+            var pool = (Offer[])(kind == ChampionshipKind.Antigravity ? HoverOffers : Table).Clone();
             int count = Math.Min(pool.Length, random.Next(MinOffersPerRound, MaxOffersPerRound + 1));
             var offers = new Offer[count];
             for (int i = 0; i < count; i++)
