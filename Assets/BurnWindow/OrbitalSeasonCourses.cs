@@ -52,7 +52,7 @@ namespace BurnWindow
 
         internal static readonly OrbitalCourse[] All = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Concat(new OrbitalCourse[]
         {
-            Course("Cassini Crossing", "Open vacuum lanes between narrow ringlets in the Cassini Division", SaturnEnvironment.Division, 418, 3, 465f,
+            Course("Cassini Cross", "Open vacuum lanes between narrow ringlets in the Cassini Division", SaturnEnvironment.Division, 418, 3, 465f,
                 new(.87f, .91f, 1f), false,
                 new(0, 0), new(75, 52), new(235, 92), new(325, 71), new(177, -8),
                 new(-61, -67), new(-262, -22), new(-219, 61), new(-14, 110), new(185, 67), new(261, -4)),
@@ -117,7 +117,7 @@ namespace BurnWindow
             Career = true;
         }
 
-        internal string Chassis => Tug ? "R-61 RING TUG" : "R-47 INSPECTION SHUTTLE";
+        internal string Chassis => Tug ? "R-61 RING TUG" : "CRIUS U-12 DOCKHAND";
         internal float Budget => Career ? (Tug ? 2125f : 1850f) : ShuttleFlight.StartingBudget;
         internal float Forward => Tug ? .88f : 1f;
         internal float Brake => Tug ? 1.24f : 1f;

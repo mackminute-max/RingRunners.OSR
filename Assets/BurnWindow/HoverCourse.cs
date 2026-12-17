@@ -8,7 +8,7 @@ namespace BurnWindow
         internal const string BreakwaterName = "Breakwater Circuit";
         internal const string KestrelName = "Kestrel Transfer Loop";
         internal const string SwitchyardName = "Switchyard Cut";
-        internal const string Chassis = "BW-01 HARBOR SKIMMER";
+        internal const string Chassis = "VAN RIJN VR-80 SKIMMER";
         internal const int Laps = 3;
         internal const float HalfWidth = 17f;
         internal const float HoverHeight = 1.9f;

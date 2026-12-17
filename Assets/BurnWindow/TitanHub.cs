@@ -34,6 +34,7 @@ namespace BurnWindow
         private int row;
         private bool branch;
         private string message;
+        private bool confirmingDelete;
         private TrialRecord modifiedBest;
         private PreRaceLineup lineup;
         private CraftPortraits portraits;
@@ -94,6 +95,7 @@ namespace BurnWindow
             branch = false;
             message = null;
             courses.Clear();
+            confirmingDelete = false;
             if (Tab == TitanMode.Championship)
                 Reload();
             else
@@ -190,6 +192,8 @@ namespace BurnWindow
 
         private void InvokeAction(int index)
         {
+            if (index != actions.Count - 1)
+                confirmingDelete = false;
             actions[index].Select();
             RebuildActions();
         }
@@ -209,7 +213,24 @@ namespace BurnWindow
                 case TitanMode.ModifiedTrial: BuildTrialActions(); break;
                 case TitanMode.Cup: BuildCupActions(); break;
             }
+            Add(confirmingDelete ? "Delete all saves   /   PRESS AGAIN TO ERASE" : "Delete all saves", DeleteAllSaves);
             row = Mathf.Clamp(row, 0, actions.Count - 1);
+        }
+
+        // Two presses on the last row: the first arms it, the second erases records, settings and season.
+        private void DeleteAllSaves()
+        {
+            if (!confirmingDelete)
+            {
+                confirmingDelete = true;
+                return;
+            }
+
+            confirmingDelete = false;
+            bool deleted = DevPanel.DeleteAllSaves();
+            ResetSelection();
+            SelectPage(Tab, Kind);
+            message = deleted ? "All saves deleted." : "Saves could not be deleted. Close other programs using them and try again.";
         }
 
         private ChampionshipKind DisciplineAt(int index) => index switch
@@ -224,6 +245,7 @@ namespace BurnWindow
             Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
+            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade), !GroundMotorcycle);
             string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
@@ -232,7 +254,7 @@ namespace BurnWindow
         {
             RaceEvent race = courses[0];
             Title(new Rect(x, y, 472, 27), race.Name, 23, RetroConsole.Amber);
-            Line(x, y + 38, "SOLO  /  POINT TO POINT", 17);
+            Line(x, y + 38, GroundMotorcycle ? "SOLO  /  POINT TO POINT" : "SOLO OR ARCADE  /  POINT TO POINT", 17);
             Line(x, y + 69, EventLocation(race));
             Line(x, y + 102, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
                 GroundCourse.Car + "  /  STOCK RWD");
@@ -554,8 +576,8 @@ namespace BurnWindow
                 if (RetroConsole.Button(new Rect(x + i * 170, y + 73, 161, 34), pages[i], (int)Tab == i) && !DevPanel.BlocksControls)
                     SelectPage((TitanMode)i, Kind);
             string[] disciplines = Tab == TitanMode.ModifiedTrial
-                ? new[] { "Titan", "Saturn's rings", "Antigravity", "Ground" }
-                : new[] { "Titan", "Saturn's rings", Tab == TitanMode.Championship ? "Combined circuit" : "Antigravity" };
+                ? new[] { "Atmospheric", "Orbital", "Anti-Grav", "Ground" }
+                : new[] { "Atmospheric", "Orbital", Tab == TitanMode.Championship ? "Combined circuit" : "Anti-Grav" };
             float buttonWidth = 498f / disciplines.Length;
             for (int i = 0; i < disciplines.Length; i++)
                 if (RetroConsole.Button(new Rect(x + 518 + i * buttonWidth, y + 73, buttonWidth - 6, 34), disciplines[i], Kind == DisciplineAt(i)) && !DevPanel.BlocksControls)

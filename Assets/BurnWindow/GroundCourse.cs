@@ -7,7 +7,7 @@ namespace BurnWindow
     internal sealed class GroundCourse : IGroundSurface
     {
         internal const string Name = "Copper Ridge Run";
-        internal const string Car = "CR-04 Club Racer";
+        internal const string Car = "Vanden V-240 Club";
         internal const float RoadHalf = 5.8f;
         private const float Shoulder = 11f;
         private const float Runoff = 27f;
