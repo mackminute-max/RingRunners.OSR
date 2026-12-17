@@ -41,7 +41,7 @@ Also built: 5-round championship with schedule draw, credits, wear, service, spo
 - Course and vehicle catalogs (40 vehicles, 36 courses): a menu to pick from, not a quota.
 
 **Park (not now, maybe later)**
-- Earth introduction (Dead Mile, Rustbelt, The Last Mile, relocation). Mack's focus is Titan and Saturn orbit, so the career starts on arrival in Huygens. Earth can come back later as a short optional prologue. *(Decision for Mack.)*
+- Earth introduction (Dead Mile, Rustbelt, The Last Mile, relocation). Mack's focus is Titan and Saturn orbit, so the career starts on arrival in Huygens. Earth can come back later as a short optional prologue. *(Decided 2026-12-17: start on Titan.)*
 - Full Career Home with World, Legacy, OSSN news, broadcast presentation.
 - Active abilities, rotating market, Development Points, sponsor catalogue of 49 brands, team/competitor rosters as characters.
 - Outer System Grand Tour.
@@ -118,7 +118,7 @@ Per working rules: one pending-changes list tagged by area, built together on Ma
 
 ## 5. Open questions for Mack
 
-1. **Earth introduction:** start the career on Titan (recommended) or build the Earth prologue first? *(Asked on a decision card.)*
+1. ~~Earth introduction~~ **Decided:** career starts on Titan; Earth parked as a possible later prologue.
 2. **Motorcycle:** keep as a Ground side vehicle, or retire it? Plan assumes keep, no new work.
 3. **Vesper Dome:** OK to turn the free-roam city into Huygens City street circuits later?
 4. **Craft names:** keep TR-7 / R-47 / BW-01 / CR-04 as their own models in the catalog (recommended), or rename them to first-wave catalog models?
