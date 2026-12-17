@@ -30,7 +30,7 @@ namespace BurnWindow
                          Has("-blackshore-arcade-smoke") || Has("-red-meridian-arcade-smoke") || TitanVerification.Active ||
                          Has("-titan-modified-smoke") || Has("-orbital-championship-smoke") || CombinedVerification.Active ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
-                         Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || HoverSmoke || GroundSmoke || GroundArcadeSmoke || CitySmoke)
+                         Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") || HoverSmoke || GroundSmoke || GroundArcadeSmoke || CitySmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
             }
