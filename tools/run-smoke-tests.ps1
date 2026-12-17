@@ -1,0 +1,61 @@
+<#
+.SYNOPSIS
+  Runs every smoke-test flag against a built RingRunners OSR player and prints a pass/fail table.
+.EXAMPLE
+  .\tools\run-smoke-tests.ps1
+  .\tools\run-smoke-tests.ps1 -Exe "Builds\RingRunners OSR\RingRunners OSR.exe" -Only titan,orbital
+.NOTES
+  Needs an existing Windows build (RingRunners OSR > Build Windows Game in Unity). A test passes
+  when the player exits with code 0. Logs go to tools\smoke-logs\<flag>.log.
+  Add new flags to $Flags below when a new smoke test is added.
+#>
+param(
+    [string]$Exe = (Join-Path $PSScriptRoot "..\Builds\RingRunners OSR\RingRunners OSR.exe"),
+    [string[]]$Only = @(),          # substring filters, e.g. -Only copper,vesper
+    [int]$TimeoutSeconds = 300
+)
+
+$Flags = @(
+    "-blackshore-smoke", "-blackshore-arcade-smoke",
+    "-red-meridian-smoke", "-red-meridian-arcade-smoke",
+    "-breakwater-trial-smoke", "-breakwater-arcade-smoke",
+    "-kestrel-trial-smoke", "-kestrel-arcade-smoke",
+    "-switchyard-trial-smoke", "-switchyard-arcade-smoke",
+    "-titan-championship-smoke", "-titan-cup-smoke", "-titan-modified-smoke", "-titan-impact-smoke",
+    "-titan-circuit-smoke", "-titan-solo-smoke",
+    "-orbital-championship-smoke", "-orbital-cup-smoke", "-orbital-modified-smoke", "-orbital-impact-smoke",
+    "-orbital-circuit-smoke", "-orbital-solo-smoke",
+    "-combined-championship-smoke", "-mixed-schedule-smoke",
+    "-copper-ridge-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
+    "-vesper-city-smoke", "-vesper-bike-smoke",
+    "-trial-menu-smoke"
+)
+
+if (-not (Test-Path $Exe)) {
+    Write-Error "Player not found: $Exe. Build it first (RingRunners OSR > Build Windows Game) or pass -Exe."
+    exit 2
+}
+if ($Only.Count -gt 0) {
+    $Flags = $Flags | Where-Object { $f = $_; ($Only | Where-Object { $f -like "*$_*" }).Count -gt 0 }
+}
+
+$logDir = Join-Path $PSScriptRoot "smoke-logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$results = @()
+foreach ($flag in $Flags) {
+    $log = Join-Path $logDir ($flag.TrimStart("-") + ".log")
+    Write-Host "Running $flag ..." -NoNewline
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath $Exe -ArgumentList @("-batchmode", "-nographics", "-logFile", "`"$log`"", $flag) -PassThru
+    if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+        $p.Kill(); $status = "TIMEOUT"
+    } elseif ($p.ExitCode -eq 0) { $status = "PASS" } else { $status = "FAIL ($($p.ExitCode))" }
+    $sw.Stop()
+    Write-Host " $status"
+    $results += [pscustomobject]@{ Flag = $flag; Result = $status; Seconds = [int]$sw.Elapsed.TotalSeconds }
+}
+
+$results | Format-Table -AutoSize
+$bad = @($results | Where-Object { $_.Result -ne "PASS" })
+Write-Host "$($results.Count - $bad.Count) of $($results.Count) passed."
+if ($bad.Count -gt 0) { exit 1 }
