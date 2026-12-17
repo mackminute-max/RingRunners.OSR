@@ -14,6 +14,24 @@ namespace BurnWindow
         internal const string FileName = "career-profile.json";
         private const int XpPerLevel = 200;
         private const int MaxLevel = 50;
+        private const int MaxNumber = 99;
+
+        private static readonly string[] PresetNames =
+        {
+            "Rookie", "Atlas", "Comet", "Echo", "Ember", "Flint", "Juno", "Nova", "Remy", "Skye", "Vega", "Wren"
+        };
+
+        internal static readonly (string Name, Color Value)[] Palette =
+        {
+            ("Amber", new Color(1f, .64f, .19f)),
+            ("Crimson", new Color(.86f, .22f, .28f)),
+            ("Orange", new Color(1f, .39f, .15f)),
+            ("Lime", new Color(.64f, .82f, .23f)),
+            ("Teal", new Color(.18f, .77f, .72f)),
+            ("Blue", new Color(.27f, .52f, .94f)),
+            ("Violet", new Color(.69f, .42f, .91f)),
+            ("Ivory", new Color(.96f, .88f, .72f))
+        };
 
         public string competitorName = "Rookie";
         public int number = 1;
@@ -25,6 +43,7 @@ namespace BurnWindow
         public int wins;
 
         private static CareerProfile current;
+        private string customName;
 
         internal static CareerProfile Current => current ??= Load();
 
@@ -34,6 +53,32 @@ namespace BurnWindow
         internal static int LevelFor(int xp) => Mathf.Min(MaxLevel, 1 + Mathf.Max(0, xp) / XpPerLevel);
 
         internal string Summary => $"{competitorName.ToUpperInvariant()}  #{number:00}   /   LVL {CareerLevel}   /   {credits:N0} CR";
+
+        internal void CycleName(int direction)
+        {
+            int index = Array.IndexOf(PresetNames, competitorName);
+            if (index < 0)
+            {
+                customName = competitorName;
+                index = PresetNames.Length;
+            }
+            int count = PresetNames.Length + (customName != null ? 1 : 0);
+            int next = (index + direction + count) % count;
+            competitorName = next == PresetNames.Length ? customName : PresetNames[next];
+            Save();
+        }
+
+        internal void CycleNumber(int direction)
+        {
+            number = (number - 1 + direction + MaxNumber) % MaxNumber + 1;
+            Save();
+        }
+
+        internal void CycleColour(int direction)
+        {
+            colorIndex = (colorIndex + direction + Palette.Length) % Palette.Length;
+            Save();
+        }
 
         /// <summary>Pays credits and XP for a finished arcade race. Position is 1-based; a DNF pays a small amount.</summary>
         internal void RecordRace(Discipline discipline, int position, bool finished, int fieldSize, RaceEvent raceEvent = null)
@@ -83,6 +128,10 @@ namespace BurnWindow
                 Debug.LogWarning($"Could not read the career profile: {error.Message}");
             }
             profile.EnsureArrays();
+            if (string.IsNullOrWhiteSpace(profile.competitorName))
+                profile.competitorName = PresetNames[0];
+            profile.number = Mathf.Clamp(profile.number, 1, MaxNumber);
+            profile.colorIndex = Mathf.Clamp(profile.colorIndex, 0, Palette.Length - 1);
             return profile;
         }
 
