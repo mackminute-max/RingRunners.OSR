@@ -19,6 +19,10 @@ namespace BurnWindow
         private static readonly int[] GroundLapChoices = { 2, 3, 5, 10 };
 
         private static void CycleGroundCourse() => GroundCourseIndex = (GroundCourseIndex + 1) % GroundLayout.Count;
+        private const string SkyKey = "ground-night-sky";
+        internal static bool GroundNight => PlayerPrefs.GetInt(SkyKey, 0) != 0;
+        private static void ToggleGroundSky() => PlayerPrefs.SetInt(SkyKey, GroundNight ? 0 : 1);
+
         private static void CycleGroundLaps() =>
             GroundLaps = GroundLapChoices[(Array.IndexOf(GroundLapChoices, GroundLaps) + 1) % GroundLapChoices.Length];
         private static bool titanModified;
@@ -398,6 +402,8 @@ namespace BurnWindow
             Add($"Stability assist   /   {DevPanel.Settings.GroundAssist}", DevPanel.CycleGroundAssist, !GroundMotorcycle);
             Add($"Course   /   {layout.Name}", CycleGroundCourse);
             Add(layout.Closed ? $"Laps   /   {GroundLaps}" : "Laps   /   point to point", CycleGroundLaps, layout.Closed);
+            Add(layout.Dome ? $"Sky   /   {(GroundNight ? "Night" : "Day")}" : "Sky   /   dome tracks only", ToggleGroundSky,
+                layout.Dome);
             string record = layout.RecordId(GroundMotorcycle, layout.Closed ? GroundLaps : 1);
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
@@ -929,9 +935,9 @@ namespace BurnWindow
         {
             RetroConsole.Panel(new Rect(x, y + 127, 482, 372), strong: true);
             RetroConsole.Panel(new Rect(x + 498, y + 127, 512, 372), strong: true);
-            float actionStep = actions.Count > 9 ? 32 : actions.Count > 8 ? 38 : 40;
+            float actionStep = actions.Count > 11 ? 29.5f : actions.Count > 9 ? 32 : actions.Count > 8 ? 38 : 40;
             for (int i = 0; i < actions.Count; i++)
-                if (DrawAction(i, new Rect(x + 16, y + 145 + i * actionStep, 450, actions.Count > 9 ? 29 : 32)))
+                if (DrawAction(i, new Rect(x + 16, y + 145 + i * actionStep, 450, actions.Count > 11 ? 27 : actions.Count > 9 ? 29 : 32)))
                     return true;
 
             if (careerSection == CareerSection.Competitor)

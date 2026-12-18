@@ -26,7 +26,10 @@ Shader "BurnWindow/VesperConcrete"
             float2 tiles = frac(p);
             float2 edgeDistance = min(tiles, 1-tiles);
             float seam = smoothstep(.012, .028 + max(fwidth(p.x),fwidth(p.y))*.36,min(edgeDistance.x,edgeDistance.y));
-            float grain = Hash(floor(input.worldPos.xz * 15 + input.worldPos.y * 8));
+            // Grain and seams smaller than a pixel only sparkle, so they fade to their average with distance.
+            float2 fine = input.worldPos.xz * 15 + input.worldPos.y * 8;
+            float grain = lerp(Hash(floor(fine)), .5, saturate(max(fwidth(fine.x), fwidth(fine.y)) - .35));
+            seam = lerp(seam, .96, saturate(max(fwidth(p.x), fwidth(p.y)) * 14 - .2));
             float panel = Hash(floor(p));
             float3 concrete = _Base.rgb * (.80 + .24 * panel + .08 * grain);
             output.Albedo = concrete * lerp(.56, 1.0, seam);

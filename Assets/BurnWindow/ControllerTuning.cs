@@ -485,26 +485,6 @@ namespace BurnWindow
         internal FlightFeedbackTuning TitanFeedback => titanFeedback;
         internal FlightFeedbackTuning OrbitalFeedback => orbitalFeedback;
 
-        // Optional picture filters, all off unless chosen.
-        [SerializeField] private bool outline;
-        [SerializeField] private float vehicleLine = 2.5f;
-        [SerializeField] private float trackLine = 1.5f;
-        [SerializeField] private bool painted;
-        [SerializeField] private float paintedStrength = .6f;
-        [SerializeField] private bool crt;
-        [SerializeField] private float crtStrength = .5f;
-        internal const float MinimumLine = .5f;
-        internal const float MaximumLine = 6f;
-        internal bool Outline { get => outline; set => outline = value; }
-        internal float VehicleLine { get => Line(vehicleLine); set => vehicleLine = Line(value); }
-        internal float TrackLine { get => Line(trackLine); set => trackLine = Line(value); }
-        internal bool Painted { get => painted; set => painted = value; }
-        internal float PaintedStrength { get => Mathf.Clamp01(paintedStrength); set => paintedStrength = Mathf.Clamp01(value); }
-        internal bool Crt { get => crt; set => crt = value; }
-        internal float CrtStrength { get => Mathf.Clamp01(crtStrength); set => crtStrength = Mathf.Clamp01(value); }
-        private static float Line(float value) =>
-            float.IsNaN(value) ? 2f : Mathf.Clamp(value, MinimumLine, MaximumLine);
-
         internal bool Windowed { get => windowed; set => windowed = value; }
         internal bool ReducedEffects { get => reducedEffects; set => reducedEffects = value; }
         internal bool AdaptiveTriggers { get => adaptiveTriggers; set => adaptiveTriggers = value; }

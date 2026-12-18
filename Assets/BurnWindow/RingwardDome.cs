@@ -34,16 +34,14 @@ namespace BurnWindow
             if (kit.Missing > 0)
                 Debug.LogError($"{Title}: {kit.Missing} trackside kit models are missing from Resources/Ground/Track.");
 
-            Material glowWhite = Glow(new Color(.97f, .95f, .9f), 2.2f);
-            Material glowAmber = Glow(new Color(1f, .55f, .18f), 2.6f);
             foreach (int side in new[] { -1, 1 })
             {
                 // Lit road edges; no centre line.
                 float edge = side * (RoadHalf - .25f);
-                Strip(venue, "Lit edge line", edge - .09f, edge + .09f, .021f, .021f, glowWhite, false);
+                Line(venue, "Lit edge line", edge - .1f, edge + .1f, .021f, .021f, new Color(1f, .98f, .92f));
                 // An amber light strip runs along the foot of each barrier.
                 float foot = side * (Shoulder - .03f);
-                Strip(venue, "Barrier light strip", foot, foot, .07f, .16f, glowAmber, false, facingIn: side == -1);
+                Line(venue, "Barrier light strip", foot, foot, .07f, .16f, new Color(1f, .68f, .26f), facingIn: side == -1);
             }
 
             for (float s = 0f; s + BarrierPitch <= Length + .01f; s += BarrierPitch)
@@ -51,8 +49,11 @@ namespace BurnWindow
                 foreach (int side in new[] { -1, 1 })
                 {
                     GameObject barrier = Run(kit, venue, "Barrier_Straight", s, side, Shoulder + .225f, -.06f, false);
-                    if (barrier != null)
-                        Run(kit, venue, "CatchFence", s, side, Shoulder + .225f, 1.04f, false);
+                    if (barrier == null)
+                        continue;
+                    GameObject fence = Run(kit, venue, "CatchFence", s, side, Shoulder + .225f, 1.04f, false);
+                    if (fence != null)
+                        SoftenNet(fence);
                 }
             }
 
@@ -134,11 +135,15 @@ namespace BurnWindow
                     Vector3 at = Ground(frame.At(offset));
                     if (!Clear(at, Shoulder + 4f, taken))
                         continue;
-                    kit.Place(venue, "LightTower", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                    GameObject tower = kit.Place(venue, "LightTower", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
                     taken.Add((at, 3f));
+                    if (Night && tower != null)
+                        LampGlow(venue, tower, s, side);
                 }
             }
 
+            if (Night)
+                LightTheRoad(venue);
             if (Layout.DomeWall)
                 BuildWalledShell(venue, materials);
             else
@@ -147,6 +152,49 @@ namespace BurnWindow
             StaticBatchingUtility.Combine(venue.gameObject);
             if (TrialVerification.Has("-dome-shots"))
                 venue.gameObject.AddComponent<RingwardDomeShots>().Course = this;
+        }
+
+        private Material netMaterial;
+        private Mesh netLeansRight, netLeansLeft;
+
+        // Swaps the fence's wire geometry for a flat panel with the same outline and fold.
+        private void SoftenNet(GameObject fence)
+        {
+            Transform wires = TracksideKit.Find(fence, "Diamond_Mesh_LOD0");
+            Renderer drawn = wires != null ? wires.GetComponent<Renderer>() : null;
+            if (drawn == null)
+                return;
+            Bounds bounds = drawn.bounds;
+            Vector3 centre = fence.transform.InverseTransformPoint(bounds.center);
+            bool right = centre.x > 0f;
+            ref Mesh mesh = ref (right ? ref netLeansRight : ref netLeansLeft);
+            if (mesh == null)
+            {
+                // Half the run is 1.5 m; the panel stops at the posts.
+                float near = centre.z - 1.415f, far = centre.z + 1.415f, lean = right ? .325f : -.325f;
+                var rows = new (float X, float Y, float V)[] { (0f, .15f, .15f), (0f, 1.96f, 1.96f), (lean, 2.46f, 2.556f) };
+                var vertices = new List<Vector3>();
+                var uvs = new List<Vector2>();
+                foreach ((float x, float y, float v) in rows)
+                {
+                    vertices.Add(new Vector3(x, y, near));
+                    vertices.Add(new Vector3(x, y, far));
+                    uvs.Add(new Vector2(0f, v));
+                    uvs.Add(new Vector2(2.83f, v));
+                }
+                mesh = new Mesh { name = "Fence net", vertices = vertices.ToArray(), uv = uvs.ToArray(),
+                    triangles = new[] { 0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5 } };
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+            }
+            netMaterial ??= new Material(Resources.Load<Shader>("FenceNet")) { name = "Fence net" };
+            drawn.enabled = false;
+            var panel = new GameObject("Fence net", typeof(MeshFilter), typeof(MeshRenderer));
+            panel.transform.SetParent(fence.transform, false);
+            panel.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = panel.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = netMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
         // Grandstand bays (8 m each) with roofs along one side of the road between two stations.
@@ -231,6 +279,84 @@ namespace BurnWindow
             }
             DomeFoot = reach + Shoulder + 34.8f;
             DomeRise = DomeFoot * .52f;
+        }
+
+        // Night racing: the chosen sky, or -night on the command line for review shots.
+        private static bool Night => TrialVerification.Has("-night") || (!TrialVerification.Active && TitanHub.GroundNight);
+
+        // Light washing in from both barriers, so the lit track stands out in the dark.
+        private void LightTheRoad(Transform venue)
+        {
+            var amber = new Material(Resources.Load<Shader>("NightGlow")) { color = new Color(.55f, .30f, .10f) };
+            foreach (int side in new[] { -1, 1 })
+            {
+                // The glow is centred on the foot of the barrier and reaches five metres towards the middle.
+                Strip(venue, "Night edge wash", side * (Shoulder - 5.5f), side * (Shoulder - .05f), .03f, .03f, amber, false,
+                    facingIn: side == -1);
+                Mesh mesh = venue.GetChild(venue.childCount - 1).GetComponent<MeshFilter>().sharedMesh;
+                var uvs = new Vector2[mesh.vertexCount];
+                for (int i = 0; i < uvs.Length; i += 2)
+                {
+                    uvs[i] = new Vector2(1f, 0f);
+                    uvs[i + 1] = Vector2.zero;
+                }
+                mesh.uv = uvs;
+            }
+        }
+
+        // A halo at the lamp head and a pool of white light on the road below it.
+        private void LampGlow(Transform venue, GameObject tower, float station, int side)
+        {
+            float top = 0f;
+            Vector3 head = tower.transform.position;
+            foreach (Renderer part in tower.GetComponentsInChildren<Renderer>())
+                if (part.enabled && part.bounds.max.y > top)
+                {
+                    top = part.bounds.max.y;
+                    head = new Vector3(part.bounds.center.x, top - .8f, part.bounds.center.z);
+                }
+            haloMaterial ??= Spill(new Color(.55f, .66f, .85f), billboard: true);
+            poolMaterial ??= Spill(new Color(.30f, .36f, .46f), billboard: false);
+            Card(venue, "Lamp halo", head, Quaternion.identity, 11f, haloMaterial);
+            Frame frame = Sample(station);
+            Card(venue, "Lamp pool", frame.At(side * (RoadHalf - 4f), .05f),
+                Quaternion.LookRotation(frame.Up, frame.Forward), 30f, poolMaterial);
+        }
+
+        private Material haloMaterial, poolMaterial;
+        private Mesh card;
+
+        private static Material Spill(Color color, bool billboard)
+        {
+            var material = new Material(Resources.Load<Shader>("NightGlow")) { color = color };
+            material.SetFloat("_Billboard", billboard ? 1f : 0f);
+            return material;
+        }
+
+        private void Card(Transform parent, string name, Vector3 position, Quaternion rotation, float size, Material material)
+        {
+            if (card == null)
+            {
+                card = new Mesh
+                {
+                    name = "Glow card",
+                    vertices = new Vector3[] { new(-.5f, -.5f, 0f), new(.5f, -.5f, 0f), new(-.5f, .5f, 0f), new(.5f, .5f, 0f) },
+                    uv = new Vector2[] { new(-1f, -1f), new(1f, -1f), new(-1f, 1f), new(1f, 1f) },
+                    triangles = new[] { 0, 2, 1, 1, 2, 3 }
+                };
+                card.RecalculateNormals();
+                // A halo turns to the camera, so keep it from being culled edge-on.
+                card.bounds = new Bounds(Vector3.zero, Vector3.one);
+            }
+            var glow = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            glow.transform.SetParent(parent, false);
+            glow.transform.SetPositionAndRotation(position, rotation);
+            glow.transform.localScale = Vector3.one * size;
+            glow.GetComponent<MeshFilter>().sharedMesh = card;
+            MeshRenderer renderer = glow.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
         }
 
         // Places one modular run piece from station s to s + 3 m. Road-facing is the model's +X.
@@ -359,7 +485,10 @@ namespace BurnWindow
             glazing.transform.SetParent(venue, false);
             glazing.GetComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer renderer = glazing.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = new Material(Resources.Load<Shader>("RingwardGlass")) { name = "Dome glazing" };
+            var glass = new Material(Resources.Load<Shader>("RingwardGlass")) { name = "Dome glazing" };
+            if (Night)
+                glass.SetColor("_Tint", new Color(.22f, .15f, .13f));
+            renderer.sharedMaterial = glass;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
 
@@ -625,11 +754,11 @@ namespace BurnWindow
             sky.SetVector("_SunDir", SunDirection);
             // Saturn sits low over the first turn, its rings opened about 20 degrees toward the viewer.
             Vector3 saturn = new Vector3(-.30f, .25f, 1f).normalized;
-            Vector3 tilt = new Vector3(.32f, 1f, 0f).normalized;
+            Vector3 tilt = new Vector3(-.42f, 1f, 0f).normalized;
             tilt = (tilt - saturn * Vector3.Dot(tilt, saturn)).normalized;
             sky.SetVector("_SaturnDir", saturn);
-            sky.SetVector("_RingNormal", tilt * Mathf.Cos(.35f) - saturn * Mathf.Sin(.35f));
-            sky.SetFloat("_SaturnSize", .23f);
+            sky.SetVector("_RingNormal", tilt * Mathf.Cos(.24f) - saturn * Mathf.Sin(.24f));
+            sky.SetFloat("_SaturnSize", .36f);
             RenderSettings.skybox = sky;
             RenderSettings.sun = light;
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -640,6 +769,19 @@ namespace BurnWindow
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogDensity = .00105f;
             RenderSettings.fogColor = new Color(.80f, .53f, .35f);
+
+            sky.SetFloat("_Night", Night ? 1f : 0f);
+            if (Night)
+            {
+                // Low light from Saturn's side; the track's own lamps and lines do the rest.
+                light.color = new Color(1f, .76f, .55f);
+                light.intensity = .34f;
+                RenderSettings.ambientSkyColor = new Color(.18f, .18f, .27f);
+                RenderSettings.ambientEquatorColor = new Color(.17f, .12f, .10f);
+                RenderSettings.ambientGroundColor = new Color(.08f, .06f, .05f);
+                RenderSettings.fogDensity = .0009f;
+                RenderSettings.fogColor = new Color(.20f, .11f, .055f);
+            }
 
             var chase = new GameObject("Ground chase camera", typeof(Camera));
             chase.transform.SetParent(root, false);
