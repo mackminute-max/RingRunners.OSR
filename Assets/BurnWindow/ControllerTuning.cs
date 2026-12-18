@@ -408,6 +408,13 @@ namespace BurnWindow
                 Mathf.Clamp(Mathf.Round(value * 100f) * .01f, Min(channel), Max(channel));
     }
 
+    internal enum GroundStabilityAssist
+    {
+        Low = 0, // Default for settings saved before this option existed.
+        High = 1,
+        Off = 2
+    }
+
     [Serializable]
     internal sealed class ControllerTuning
     {
@@ -441,6 +448,7 @@ namespace BurnWindow
         [SerializeField] private GroundTuning groundMotorcycle = new();
         [SerializeField] private int groundPreset = GroundHandlingProfile.DefaultPreset;
         [SerializeField] private int groundGravity;
+        [SerializeField] private GroundStabilityAssist groundAssist;
         internal int GroundPreset
         {
             get => GroundHandlingProfile.PresetIndex(groundPreset);
@@ -450,6 +458,12 @@ namespace BurnWindow
         {
             get => GroundSession.GravityIndex(groundGravity);
             set => groundGravity = GroundSession.GravityIndex(value);
+        }
+        internal GroundStabilityAssist GroundAssist
+        {
+            get => groundAssist is GroundStabilityAssist.Off or GroundStabilityAssist.High
+                ? groundAssist : GroundStabilityAssist.Low;
+            set => groundAssist = value;
         }
         internal GroundTuning CarHandling => groundCar;
         internal GroundTuning MotorcycleHandling => groundMotorcycle;

@@ -385,6 +385,7 @@ namespace BurnWindow
             Add($"Handling   /   {GroundHandlingProfile.PresetName(DevPanel.Settings.GroundPreset)}",
                 DevPanel.CycleGroundPreset, !GroundMotorcycle);
             Add($"Gravity   /   {GroundSession.GravityName(DevPanel.Settings.GroundGravity)}", DevPanel.CycleGroundGravity);
+            Add($"Stability assist   /   {DevPanel.Settings.GroundAssist}", DevPanel.CycleGroundAssist, !GroundMotorcycle);
             string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
