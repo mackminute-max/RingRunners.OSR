@@ -41,6 +41,7 @@ namespace BurnWindow
         private readonly IGroundSurface course;
         private readonly GroundTuning tuningOverride;
         private GroundHandlingProfile profile;
+        private readonly GroundCarRig rig;
         private readonly Transform[] wheelModels;
         private readonly float modelWheelRadius;
         private readonly Wheel[] wheels = { new(), new(), new(), new() };
@@ -79,12 +80,13 @@ namespace BurnWindow
         internal bool Arcade => profile.Arcade;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
-            Transform[] wheelModels, GroundTuning tuningOverride = null)
+            Transform[] wheelModels, GroundTuning tuningOverride = null, GroundCarRig rig = null)
         {
             this.course = course;
             this.tuningOverride = tuningOverride;
             this.wheelModels = wheelModels;
-            modelWheelRadius = handlingProfile.WheelRadius;
+            this.rig = rig;
+            modelWheelRadius = rig?.WheelRadius ?? handlingProfile.WheelRadius;
             Body = car.AddComponent<Rigidbody>();
             SetProfile(handlingProfile);
             Body.interpolation = RigidbodyInterpolation.Interpolate;
@@ -93,6 +95,9 @@ namespace BurnWindow
 
         internal void SetProfile(GroundHandlingProfile handlingProfile)
         {
+            // The car's geometry comes from its model, whatever profile is applied on top of it.
+            if (rig != null)
+                handlingProfile = rig.Apply(handlingProfile);
             float spinScale = profile == null ? 1f : profile.WheelRadius / handlingProfile.WheelRadius;
             profile = handlingProfile;
             handbrakeRelease = slideRecovery = driftDirection = 0f;

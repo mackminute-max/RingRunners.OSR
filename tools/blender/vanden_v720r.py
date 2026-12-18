@@ -8,11 +8,12 @@ import traceback
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.geometry import tessellate_polygon
 
-WHEEL_R = 0.36
-WHEEL_W = 0.30
-HALF_TRACK = 0.86
+WHEEL_R = 0.420
+WHEEL_W = 0.382
+HALF_TRACK = 0.889
 HALF_BASE = 1.35
 BODY_ORIGIN_HEIGHT = 0.23
 PALETTE = {
@@ -32,6 +33,7 @@ def srgb(hexcode):
 def material(name, color, rough=0.5, metal=0.0, emit=None):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
+    mat.use_backface_culling = name.startswith("V720R_")
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = color
     bsdf.inputs["Roughness"].default_value = rough
@@ -39,7 +41,7 @@ def material(name, color, rough=0.5, metal=0.0, emit=None):
     if name == "V720R_Paint":
         bsdf.inputs["Specular IOR Level"].default_value = .27
     if name == "V720R_Glass":
-        bsdf.inputs["Specular IOR Level"].default_value = .11
+        bsdf.inputs["Specular IOR Level"].default_value = .085
     if emit:
         bsdf.inputs["Emission Color"].default_value = emit
         bsdf.inputs["Emission Strength"].default_value = 4.0
@@ -54,7 +56,7 @@ def build_materials():
         "LiveryDark": material("V720R_Livery_Burgundy", srgb(PALETTE["Paint"]), 0.46),
         "Charcoal": material("V720R_Charcoal", srgb(PALETTE["Charcoal"]), 0.8),
         "Vent": material("V720R_Vent", srgb("1E2024"), 0.45, 0.7),
-        "Glass": material("V720R_Glass", srgb("16191D"), 0.41, 0.0),
+        "Glass": material("V720R_Glass", srgb("16191D"), 0.49, 0.0),
         "Tire": material("V720R_Tire", srgb("141516"), 0.95),
         "Cover": material("V720R_WheelCover", srgb("33373C"), 0.55, 0.35),
         "Emblem": material("V720R_Emblem", srgb("C9C3B4"), 0.4, 0.3),
@@ -187,24 +189,24 @@ def station_at(stations, y):
 # Y, rim half-width, rim height, crown height. The first station is the
 # windscreen's flush join to the nose. Further stations shape the bubble.
 GLASS_SECTIONS = [
-    (1.125, .350, .584, .584),
-    (.680, .448, .632, .821),
-    (.295, .532, .673, .993),
-    (-.185, .574, .705, 1.051),
-    (-.605, .570, .735, 1.072),
-    (-.970, .490, .777, 1.054),
+    (1.410, .340, .652, .652),
+    (.990, .454, .696, .896),
+    (.530, .555, .733, 1.070),
+    (.070, .623, .774, 1.160),
+    (-.380, .630, .810, 1.195),
+    (-.733, .504, .863, 1.177),
 ]
-GLASS_ROWS = (1.125, .972, .800, .620, .440, .250, .030, -.200, -.405, -.605, -.790, -.970)
+GLASS_ROWS = (1.410, *(1.410 - 2.143 * i / 18 for i in range(1, 18)), -.733)
 GLASS_SPINE_FRACTION = .42
-GLASS_SPANS = (0, .22, GLASS_SPINE_FRACTION, .60, .76, .89, 1.0)
-SPINE_FRONT_WIDTH = .176
+GLASS_SPANS = (0, .13, .26, GLASS_SPINE_FRACTION, .55, .67, .78, .87, .94, 1.0)
+SPINE_FRONT_WIDTH = .188
 
 
 def glass_row(y):
     width, base, crown = station_at(GLASS_SECTIONS, y)
-    rear_rake = .144 * max(0, (-y - .605) / .365) ** 2
-    rear_join = max(0, (-y - .790) / .180)
-    front_rake = .092 * max(0, (y - .680) / .445) ** 2
+    rear_rake = max(0, (.050 - y) / .783) ** 2
+    rear_join = max(0, (-y - .520) / .213)
+    front_rake = .148 * max(0, (y - .990) / .420) ** 2
     row = []
     for fraction in GLASS_SPANS:
         # The last section includes the exact edge of the painted spine.
@@ -212,7 +214,10 @@ def glass_row(y):
         x = width * fraction + rear_join * (SPINE_FRONT_WIDTH - width * GLASS_SPINE_FRACTION) * edge_blend
         cross_curve = math.cos(math.pi * fraction / 2) ** .84
         setback = front_rake * fraction ** 2
-        row.append((x, y + rear_rake * fraction ** 3 - setback,
+        flare = min(1, max(0, (fraction - GLASS_SPINE_FRACTION) / (.65 - GLASS_SPINE_FRACTION)))
+        outer = max(0, (fraction - .65) / .35)
+        taper = .30 * (1 - flare * flare * (3 - 2 * flare)) + .27 * outer * outer
+        row.append((x, y + rear_rake * taper - setback,
                     base + (crown - base) * cross_curve + NOSE_SLOPE * setback))
     return row
 
@@ -221,17 +226,18 @@ def glass_rim():
     return [glass_row(y)[-1] for y in GLASS_ROWS]
 
 
-NOSE_SLOPE = .329
+NOSE_SLOPE = .465
 
 
 # Y, deck half-width, lower body half-width, lower body height. All deck
 # sections ahead of the windscreen sit on the same plane.
 NOSE_STATIONS = [
-    (2.221, .163, .126, .134),
-    (2.098, .192, .164, .110),
-    (1.840, .226, .210, .112),
-    (1.498, .273, .249, .117),
-    (1.125, .350, .318, .135),
+    (2.340, .165, .127, .137),
+    (2.245, .190, .165, .123),
+    (2.113, .212, .181, .112),
+    (1.900, .244, .213, .116),
+    (1.690, .278, .247, .124),
+    (1.410, .340, .311, .139),
 ]
 
 
@@ -251,9 +257,13 @@ def build_core():
     strip(half, crown[:-1], deck[:-1], "Paint", (0, 0, 1), "nose")
     # Close the flat wedge exactly against the rounded windscreen footprint.
     half.patch((crown[-2], *glass_row(GLASS_ROWS[0]), deck[-2]), "Paint", (0, 0, 1), "nose")
-    strip(half, [*deck[:-1], *rim], outer, "Paint", (0, 0, 1))
+    upper = [*deck[:-1], *rim]
+    bevel = [(bx * .53 + ax * .47 + .003, (ay + by) * .5, az * .61 + bz * .39)
+             for (ax, ay, az), (bx, by, bz) in zip(upper, outer)]
+    strip(half, upper, bevel, "Paint", (0, 0, 1))
+    strip(half, bevel, outer, "Paint", (0, 0, 1))
     strip(half, outer, bottom, "Paint", (1, 0, .16))
-    half.patch((crown[0], deck[0], outer[0], bottom[0], (0, 2.207, .134)),
+    half.patch((crown[0], deck[0], outer[0], bottom[0], (0, 2.326, .137)),
                "Paint", (0, 1, .1), "nose_tip")
     half.mirror()
     return half
@@ -270,34 +280,35 @@ def build_canopy(materials):
 
 # Y, inboard edge X/Z, outer shoulder X/Z. The outside face carries one
 # constant draft from its shoulder down to the arches and sill.
-FRONT_CAP_Y = 2.093
+FRONT_CAP_Y = 2.161
 SIDE = [
-    (FRONT_CAP_Y, .483, .247, .879, .250),
-    (1.961, .495, .370, .929, .382),
-    (1.840, .502, .506, .969, .522),
-    (1.708, .505, .668, 1.015, .717),
-    (1.555, .505, .792, 1.031, .834),
-    (1.369, .505, .854, 1.031, .871),
-    (1.194, .503, .805, 1.025, .850),
-    (1.026, .503, .702, .994, .750),
-    (.889, .518, .626, .938, .656),
-    (.760, .588, .594, .893, .605),
-    (.570, .646, .569, .844, .564),
-    (.245, .662, .584, .805, .567),
-    (-.230, .675, .644, .804, .625),
-    (-.650, .704, .725, .862, .704),
-    (-.925, .727, .799, .960, .778),
-    (-1.140, .711, .844, 1.019, .825),
-    (-1.350, .687, .854, 1.031, .845),
-    (-1.535, .681, .837, 1.029, .817),
-    (-1.735, .674, .788, 1.013, .751),
-    (-1.895, .661, .743, .987, .682),
-    (-2.055, .648, .700, .938, .609),
-    (-2.170, .641, .665, .877, .544),
+    (FRONT_CAP_Y, .510, .254, .922, .252),
+    (2.025, .490, .390, .988, .401),
+    (1.905, .477, .548, 1.032, .571),
+    (1.805, .466, .660, 1.057, .690),
+    (1.685, .461, .779, 1.075, .805),
+    (1.550, .461, .873, 1.080, .900),
+    (1.350, .461, .938, 1.080, .955),
+    (1.181, .461, .901, 1.079, .932),
+    (1.024, .463, .790, 1.061, .837),
+    (.858, .474, .690, 1.033, .740),
+    (.685, .584, .650, 1.007, .686),
+    (.460, .685, .668, .986, .685),
+    (.100, .714, .715, .974, .730),
+    (-.275, .709, .769, .984, .782),
+    (-.620, .725, .845, 1.002, .846),
+    (-.885, .763, .929, 1.044, .914),
+    (-1.120, .772, .981, 1.069, .969),
+    (-1.304, .745, .998, 1.080, .985),
+    (-1.455, .728, .976, 1.080, .958),
+    (-1.600, .721, .923, 1.070, .900),
+    (-1.737, .712, .860, 1.030, .817),
+    (-1.857, .693, .794, .973, .731),
+    (-1.934, .672, .747, .898, .640),
 ]
 
 
-ARCH = .375
+ARCH = .437
 STEER_LIMIT = math.radians(34)
 FRONT_BUMP = .080
 TYRE_HALF_WIDTH = WHEEL_W / 2 + .001  # Also bounds the wheel-cover emblem.
@@ -305,7 +316,7 @@ REQUIRED_CLEARANCE = .020
 ARCH_ALLOWANCE = .032
 
 
-def tyre_support(normal):
+def tyre_support(normal, radius=WHEEL_R, half_width=TYRE_HALF_WIDTH):
     """Support of the continuous swept tyre about its nominal hub."""
     nx, ny, nz = normal
     heading = math.atan2(ny, nx)
@@ -315,15 +326,15 @@ def tyre_support(normal):
             projections.append(nx * math.cos(angle) + ny * math.sin(angle))
     low, high = min(projections), max(projections)
     min_abs = 0 if low <= 0 <= high else min(abs(low), abs(high))
-    axial_peak = TYRE_HALF_WIDTH / math.hypot(TYRE_HALF_WIDTH, WHEEL_R)
+    axial_peak = half_width / math.hypot(half_width, radius)
     axial = min(max(axial_peak, min_abs), max(abs(low), abs(high)))
-    return (TYRE_HALF_WIDTH * axial + WHEEL_R * math.sqrt(max(0, 1 - axial * axial))
+    return (half_width * axial + radius * math.sqrt(max(0, 1 - axial * axial))
             + FRONT_BUMP * max(0, nz))
 
 
 def front_arch_outline():
     """Upper edge of a circumscribed arch in side elevation."""
-    normals = [(0, math.cos(a), math.sin(a)) for a in (math.radians(d) for d in range(0, 181, 10))]
+    normals = [(0, math.cos(a), math.sin(a)) for a in (math.pi * i / 24 for i in range(25))]
     supports = [tyre_support(n) + ARCH_ALLOWANCE for n in normals]
     outline = []
     for a, b, da, db in zip(normals, normals[1:], supports, supports[1:]):
@@ -337,12 +348,29 @@ FRONT_ARCH = front_arch_outline()
 
 
 def housing_stations():
-    rear = [round(-HALF_BASE + ARCH * math.cos(math.pi * i / 12), 6) for i in range(13)]
-    return sorted({row[0] for row in SIDE} | {y for y, _ in FRONT_ARCH} | set(rear), reverse=True)
+    rear = [round(-HALF_BASE + ARCH * math.cos(math.pi * i / 18), 6) for i in range(19)]
+    skin_midpoints = [round((a[0] + b[0]) / 2, 6) for a, b in zip(SIDE, SIDE[1:])]
+    return sorted({row[0] for row in SIDE} | {y for y, _ in FRONT_ARCH} | set(rear) | set(skin_midpoints), reverse=True)
+
+
+def front_arch_height(y):
+    for (ay, az), (by, bz) in zip(FRONT_ARCH, FRONT_ARCH[1:]):
+        if ay >= y >= by:
+            return az + (bz - az) * (y - ay) / (by - ay)
+    return None
+
+
+def housing_section(y):
+    xi, zi, xo, zo = station_at(SIDE, y)
+    arch_z = front_arch_height(y)
+    if arch_z is not None:
+        zi = max(zi, arch_z - .012)
+        zo = max(zo, arch_z + .010)
+    return xi, zi, xo, zo
 
 
 def housing_inner(y):
-    x, z, _, _ = station_at(SIDE, y)
+    x, z, _, _ = housing_section(y)
     return x, y, z
 
 
@@ -351,18 +379,13 @@ def build_fenders():
     inner, crowns, shoulder, lip, returns = [], [], [], [], []
     rear_wheelhouse = []
     for y in housing_stations():
-        xi, zi, xo, zo = station_at(SIDE, y)
-        sill = .125 + .155 * max(0, (-y - 1.87) / .30)
+        xi, zi, xo, zo = housing_section(y)
+        sill = .125 + .155 * max(0, (-y - 1.737) / .197)
         sill += .027 * max(0, (y - 1.82) / (FRONT_CAP_Y - 1.82))
         if y > 0:
             fore, aft = FRONT_ARCH[0][0], FRONT_ARCH[-1][0]
             at_arch = aft <= y <= fore
-            floor = sill
-            if at_arch:
-                for (ay, az), (by, bz) in zip(FRONT_ARCH, FRONT_ARCH[1:]):
-                    if ay >= y >= by:
-                        floor = az + (bz - az) * (y - ay) / (by - ay)
-                        break
+            floor = front_arch_height(y) if at_arch else sill
             is_arch_end = y in (fore, aft)
         else:
             distance = abs(y + HALF_BASE)
@@ -372,15 +395,16 @@ def build_fenders():
         heights = (sill, floor) if y > math.copysign(HALF_BASE, y) else (floor, sill)
         for z in heights if is_arch_end else (floor,):
             inner.append((xi, y, zi))
-            crowns.append((xi + .73 * (xo - xi), y, .27 * zi + .73 * zo + .020))
+            rise = .012 - .006 * min(1, ((y - HALF_BASE) / .18) ** 2) if y > 0 else .020
+            crowns.append((xi + .73 * (xo - xi), y, .27 * zi + .73 * zo + rise))
             shoulder.append((xo, y, zo))
-            tail = .115 * (max(0, (-y - 1.77) / .40) ** 1.35) * (zo - z) / .28
+            tail = .115 * (max(0, (-y - 1.680) / .254) ** 1.35) * (zo - z) / .28
             x = xo + .119 * (z - zo) - tail * .20
             lip.append((x, y + tail, z))
             return_depth = .007 if y > 0 else .015
-            returns.append((x - (.031 if at_arch else .071), y + tail, z - return_depth))
+            returns.append((x - (.065 if at_arch else .071), y + tail, z - return_depth))
             if at_arch and y < 0:
-                rear_wheelhouse.append((.694, y, z - return_depth))
+                rear_wheelhouse.append((.680, y, z - return_depth))
 
     strip(mesh, rear_wheelhouse, [(x, y, .116) for x, y, _ in rear_wheelhouse], "Vent", (1, 0, 0))
 
@@ -444,14 +468,16 @@ def inset_side_intake(mesh):
         for part in outside:
             mesh.patch(part, material, (1, 0, 0), group)
         back = [Vector((.669, p.y, p.z)) for p in inner]
-        mesh.patch(tuple(back), "Vent", (1, 0, 0))
         for a, b, c, d in zip(inner, inner[1:] + inner[:1], back[1:] + back[:1], back):
             # Only the cut perimeter gets a return. Internal facet cuts share the same back plane.
             for start, end in zip(opening, opening[1:] + opening[:1]):
                 dy, dz = end[0] - start[0], end[1] - start[1]
                 if all(abs(dy * (p.z - start[1]) - dz * (p.y - start[0])) < 1e-6 for p in (a, b)):
-                    mesh.patch((a, b, c, d), "Charcoal", (0, dz, -dy))
+                    mesh.patch((a, b, c, d), "Charcoal", (0, -dz, dy))
                     break
+
+    mesh.patch(((.669, .136, .105), (.669, .917, .105),
+                (.669, .896, .435), (.669, .136, .435)), "Vent", (1, 0, 0))
 
 
 def build_ducts(mesh):
@@ -459,7 +485,7 @@ def build_ducts(mesh):
     # the waist along the same continuous ramp on both sides.
     floor_stations = [
         (FRONT_CAP_Y, .179, .111), (1.840, .218, .171), (1.500, .258, .154),
-        (1.125, .331, .160), (.865, .405, .230), (.625, .527, .392),
+        (1.125, .331, .160), (.865, .405, .230), (.625, .519, .392),
         (.433, .638, .501),
     ]
     ys = sorted({y for y in housing_stations() if .433 <= y <= FRONT_CAP_Y}
@@ -478,15 +504,15 @@ def build_ducts(mesh):
     under = [(0, y, min(.095, z)) for x, y, z in inner]
     strip(mesh, outer, under, "Charcoal", (0, 0, -1))
 
-    splitter = [(0, 2.211, .087), (.248, 2.167, .085), (.566, 2.110, .082), (.852, 2.086, .080)]
-    front_floor = [(0, 2.006, .112), inner[0], outer[0], (.858, FRONT_CAP_Y, .151)]
+    splitter = [(0, 2.329, .087), (.255, 2.280, .085), (.595, 2.178, .082), (.921, 2.152, .080)]
+    front_floor = [(0, 2.126, .112), inner[0], outer[0], (.904, FRONT_CAP_Y, .151)]
     strip(mesh, splitter, front_floor, "Charcoal", (0, 0, 1))
     strip(mesh, splitter, [(x, y - .010, z - .024) for x, y, z in splitter],
           "Charcoal", (0, 1, 0))
 
 
     # Two inclined turning vanes across the duct, below the painted lips.
-    for y, xi, xo, z in ((1.708, .270, .465, .188), (1.130, .373, .460, .167)):
+    for y, xi, xo, z in ((1.708, .270, .429, .188), (1.130, .367, .427, .167)):
         blade = ((xi, y + .069, z), (xo, y - .033, z + .011),
                  (xo, y - .162, z + .071), (xi + .031, y - .087, z + .067))
         mesh.patch(blade, "Charcoal", (0, 0, 1))
@@ -509,14 +535,28 @@ def span(mesh, outline, inset, material, normal):
         mesh.patch((p, outline[j], inset[j], inset[i]), material, normal)
 
 
-def build_rear(mesh):
+def rear_from_draft(point):
+    x, y, z = point
+    y_scale = .72 if y <= -HALF_BASE else (HALF_BASE - .733) / (HALF_BASE - .970)
+    return x * 1.047, -HALF_BASE + (y + HALF_BASE) * y_scale, z * 1.115
+
+
+def rear_to_draft(point):
+    x, y, z = point
+    y_scale = .72 if y <= -HALF_BASE else (HALF_BASE - .733) / (HALF_BASE - .970)
+    return x / 1.047, -HALF_BASE + (y + HALF_BASE) / y_scale, z / 1.115
+
+
+def build_rear(body):
+    mesh = Panels()
     # Each deck opening is an actual cutout in the skin, beside an ivory-topped spine.
-    seam = glass_row(GLASS_ROWS[-1])
+    seam = [rear_to_draft(point) for point in glass_row(GLASS_ROWS[-1])]
+    seam_index = GLASS_SPANS.index(GLASS_SPINE_FRACTION)
     spine = [seam[0], (0, -1.215, 1.010),
              (0, -1.69, .909), (0, -2.02, .819)]
-    spine_edge = [seam[2], (.192, -1.215, 1.001),
+    spine_edge = [seam[seam_index], (.192, -1.215, 1.001),
                   (.189, -1.69, .901), (.168, -2.02, .810)]
-    mesh.patch((*seam[:3], spine_edge[1], spine[1]), "Paint", (0, 0, 1), "spine")
+    mesh.patch((*seam[:seam_index + 1], spine_edge[1], spine[1]), "Paint", (0, 0, 1), "spine")
     strip(mesh, spine[1:], spine_edge[1:], "Paint", (0, 0, 1), "spine")
     rim = [(.219, -1.122, 1.009), (.463, -1.176, .959), (.572, -1.343, .919),
            (.567, -2.121, .734), (.230, -2.121, .736)]
@@ -525,8 +565,15 @@ def build_rear(mesh):
     wall = [(x + (.014 if x < .3 else -.014), y + (-.022 if y > -1.45 else .024), z - .102)
             for x, y, z in rim]
     span(mesh, frame, rim, "Charcoal", (0, 0, 1))
-    span(mesh, rim, wall, "Vent", (0, 0, 1))
+    centre = sum((Vector(p) for p in rim), Vector((0, 0, 0))) / len(rim)
+    for i, start in enumerate(rim):
+        j = (i + 1) % len(rim)
+        inside = centre - (Vector(start) + Vector(rim[j])) * .5
+        mesh.patch((start, rim[j], wall[j], wall[i]), "Vent", (inside.x, inside.y, .25))
     mesh.patch(wall, "Vent", (0, 0, 1))
+    # Close the upper throat behind the first louver, including the narrow
+    # seam between the vent frame and the rising centre spine.
+    mesh.patch((frame[0], frame[1], wall[1], wall[0]), "Vent", (0, -1, .3))
     strip(mesh, spine_edge, [frame[0], (.205, -1.215, .992),
                              (.204, -1.690, .846), frame[-1]], "Paint", (0, 0, 1))
     outer = [seam[-1], (.569, -1.144, .844), (.661, -1.384, .812),
@@ -534,11 +581,12 @@ def build_rear(mesh):
     # One transition strip begins exactly at the glazing edge and follows
     # the outer vent surround down into the rear quarter.
     rear_shoulder = (.385, -1.075, .983)
-    mesh.patch((seam[2], seam[3], rear_shoulder, frame[0]), "Paint", (0, 0, 1))
-    mesh.patch((rear_shoulder, *seam[3:], outer[1]), "Paint", (1, 0, 1))
+    mesh.patch((seam[seam_index], seam[seam_index + 1], rear_shoulder, frame[0]), "Paint", (0, 0, 1))
+    mesh.patch((rear_shoulder, *seam[seam_index + 1:], outer[1]), "Paint", (1, 0, 1))
     mesh.patch((rear_shoulder, outer[1], frame[1], frame[0]), "Paint", (0, 0, 1))
     strip(mesh, frame[1:4], outer[1:], "Paint", (0, 0, 1))
-    channel_outer = [housing_inner(y) for _, y, _ in outer]
+    channel_outer = [rear_to_draft(housing_inner(max(SIDE[-1][0], rear_from_draft(p)[1])))
+                     for p in outer]
 
 
     for i in range(7):
@@ -618,6 +666,11 @@ def build_rear(mesh):
     mesh.patch((brow[-1], (.877, -2.170, .544), (.810, -2.050, .290), (.829, -2.079, .369)),
                "Paint", (1, -1, 0))
 
+    for material, group, tri in mesh.faces:
+        points = tuple(Vector(rear_from_draft(p)) for p in tri)
+        body.faces.append((material, group, points))
+
+
 def paint_profile(target, source, groups, profile, project, offset, material):
     offset = Vector(offset)
     for _, group, tri in source.faces:
@@ -664,12 +717,12 @@ def lettering(text, width, height, origin, italic=0, direction=1):
 def build_livery(core, sides, materials):
     mesh = Panels()
     paint_profile(mesh, core, {"nose", "nose_L", "nose_tip", "nose_tip_L"},
-                  ((-.130, 2.228), (.130, 2.228), (.198, 1.024), (-.198, 1.024)),
+                  ((-.130, 2.348), (.130, 2.348), (.202, 1.258), (-.202, 1.258)),
                   top_projection, (0, .0013, .0025), "Ivory")
     angle = math.radians(23)
     across = Vector((-math.cos(angle), math.sin(angle)))
     uphill = Vector((-math.sin(angle), -math.cos(angle)))
-    centre = Vector((0, 1.780))
+    centre = Vector((0, 1.945))
     for glyph in lettering("27", .250, .243, (-.125, -.1215), .16):
         upright = tuple(tuple(centre + across * u + uphill * v) for u, v in glyph)
         paint_profile(mesh, core, {"nose", "nose_L"}, upright,
@@ -677,16 +730,16 @@ def build_livery(core, sides, materials):
 
 
     paint_profile(mesh, sides, {"spine", "spine_L"},
-                  ((-.126, -.65), (.126, -.65), (.135, -2.019), (-.135, -2.019)),
+                  ((-.139, -.40), (.139, -.40), (.141, -1.832), (-.141, -1.832)),
                   top_projection, (0, 0, .0025), "Ivory")
 
     for side in (1, -1):
         suffix = "" if side == 1 else "_L"
         # The band is defined against the flank in the same side elevation
         # used for the body. Its upper and lower edges share the same sweep.
-        belt = [(.956, .416, .342), (.760, .454, .361), (.495, .493, .393),
-                (.120, .542, .437), (-.300, .593, .483), (-.685, .655, .540),
-                (-.958, .720, .606), (-1.154, .772, .749)]
+        belt = [(.895, .466, .381), (.760, .494, .400), (.495, .530, .425),
+                (.120, .572, .460), (-.300, .629, .513), (-.685, .697, .579),
+                (-.958, .775, .653), (-1.160, .863, .822)]
         number = ((-.078, .137), (-.365, .407), (-.911, .467), (-1.027, .137))
         offset = (side * .0025, 0, 0)
         for a, b in zip(belt, belt[1:]):
@@ -701,7 +754,7 @@ def build_livery(core, sides, materials):
         for glyph in lettering("27", .387, .207, (-.766 if side > 0 else -.379, .163), .23, side):
             paint_profile(mesh, sides, {"flank" + suffix}, glyph,
                           side_projection, (side * .0043, 0, .0012), "LiveryDark")
-        for glyph in lettering("VANDEN", .432, .062, (-.388 if side > 0 else .044, .469), .08, side):
+        for glyph in lettering("VANDEN", .432, .062, (-.388 if side > 0 else .044, .501), .08, side):
             # Follow the rise of the belt line.
             glyph = tuple((u, v - .117 * u) for u, v in glyph)
             paint_profile(mesh, sides, {"flank" + suffix}, glyph,
@@ -723,19 +776,19 @@ def build_livery(core, sides, materials):
 def build_wheel(materials, name, x, y):
     mesh = Panels()
     direction = 1 if x > 0 else -1
-    half = WHEEL_W / 2
     profile = [
-        (-half, .292, "Tire"), (-half, .330, "Tire"), (-.129, .354, "Tire"),
+        (-.150, .292, "Tire"), (-.150, .330, "Tire"), (-.129, .354, "Tire"),
         (-.098, WHEEL_R, "Tire"), (.098, WHEEL_R, "Tire"), (.129, .354, "Tire"),
-        (half, .330, "Tire"), (half, .299, "Cover"), (.148, .291, "Cover"),
+        (.150, .330, "Tire"), (.150, .299, "Cover"), (.148, .291, "Cover"),
         (.147, .268, "Cover"), (.148, .114, "Cover"), (.150, .091, "Cover"),
         (.150, 0, "Cover"),
     ]
-    count = 32
+    count = 48
     angles = [math.tau * i / count for i in range(count)]
 
     def ring(axial, radius):
-        return [(direction * axial, radius * math.cos(a), radius * math.sin(a)) for a in angles]
+        r = radius if radius == WHEEL_R else radius * WHEEL_R / .36
+        return [(direction * axial * WHEEL_W / .3, r * math.cos(a), r * math.sin(a)) for a in angles]
 
     for (ax, ar, _), (bx, br, key) in zip(profile, profile[1:]):
         a, b = ring(ax, ar), ring(bx, br)
@@ -743,15 +796,15 @@ def build_wheel(materials, name, x, y):
             j = (i + 1) % count
             radial = (direction * (ar - br), (bx - ax) * math.cos(angle), (bx - ax) * math.sin(angle))
             mesh.patch((a[i], a[j], b[j], b[i]), key, radial)
-    mesh.patch(ring(-half, .292), "Cover", (-direction, 0, 0))
+    mesh.patch(ring(-.150, .292), "Cover", (-direction, 0, 0))
     # Broad flattened cover, with a split V matching the graphic on the rear fascia.
     for arm in (-1, 1):
-        mesh.patch(((direction * .1506, arm * .006, -.056),
-                    (direction * .1506, arm * .031, .055),
-                    (direction * .1506, arm * .087, .055)), "Emblem", (direction, 0, 0))
+        mesh.patch(((direction * (WHEEL_W / 2 + .0006), arm * .006, -.056),
+                    (direction * (WHEEL_W / 2 + .0006), arm * .031, .055),
+                    (direction * (WHEEL_W / 2 + .0006), arm * .087, .055)), "Emblem", (direction, 0, 0))
     for i in range(8):
         angle = math.tau * (i + .5) / 8
-        corners = [(direction * .149, r * math.cos(angle + a), r * math.sin(angle + a))
+        corners = [(direction * (WHEEL_W * .149 / .30), r * WHEEL_R / .36 * math.cos(angle + a), r * WHEEL_R / .36 * math.sin(angle + a))
                    for r, a in ((.272, -.029), (.291, -.026), (.291, .026), (.272, .029))]
         mesh.patch(corners, "Charcoal", (direction, 0, 0))
     obj = mesh.object(name, materials)
@@ -779,7 +832,12 @@ def build_undertray_details(materials):
         pieces.append(box("SkidPanel", (0, y, .072), (width, .34, .021), metal))
     return pieces
 
-def add_well_liners(body, m):
+def wheel_dimensions(wheel):
+    points = [v.co for v in wheel.data.vertices]
+    return max(math.hypot(p.y, p.z) for p in points), max(abs(p.x) for p in points)
+
+
+def add_well_liners(body, m, wheels):
     """Back faces are culled in Unity, so looking into a wheel well showed straight through the
     bodywork. Copy the faces around each wheel with flipped normals in charcoal to line the wells."""
     mats = body.data.materials
@@ -788,14 +846,15 @@ def add_well_liners(body, m):
     charcoal = list(mats).index(m["Charcoal"])
     bm = bmesh.new()
     bm.from_mesh(body.data)
-    hubs = [(y, WHEEL_R) for y in (HALF_BASE, -HALF_BASE)]
-    reach = WHEEL_R + 0.32
+    wells = [(w.location, *wheel_dimensions(w)) for w in wheels]
     picked = []
     for face in bm.faces:
         c = face.calc_center_median()
-        if not 0.38 < abs(c.x) < 1.2 or c.z < 0.1:
+        if c.z < .1:
             continue
-        if any(math.hypot(c.y - y, c.z - z) < reach for y, z in hubs):
+        if any(abs(c.x - hub.x) < half_width + .29 and
+               math.hypot(c.y - hub.y, c.z - hub.z) < radius + .30
+               for hub, radius, half_width in wells):
             picked.append(face)
     copied = bmesh.ops.duplicate(bm, geom=picked)["geom"]
     faces = [f for f in copied if isinstance(f, bmesh.types.BMFace)]
@@ -805,6 +864,55 @@ def add_well_liners(body, m):
     bm.to_mesh(body.data)
     bm.free()
     return len(faces)
+
+
+def smooth_mesh(obj, angle=36):
+    """Bake smoothing groups into geometry that the FBX exporter can read."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for face in bm.faces:
+        face.smooth = True
+    limit = math.radians(angle)
+    for edge in bm.edges:
+        edge.smooth = (edge.is_manifold and edge.calc_face_angle() <= limit
+                       and edge.link_faces[0].material_index == edge.link_faces[1].material_index)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
+def match_livery_normals(livery, body):
+    """Sample the painted shell's split normals on the separate decal mesh."""
+    donor = body.data
+    donor.calc_loop_triangles()
+    verts = [v.co for v in donor.vertices]
+    paint_id = donor.materials.find("V720R_Paint")
+    faces = [t for t in donor.loop_triangles if t.material_index == paint_id]
+    tree = BVHTree.FromPolygons(verts, [tuple(t.vertices) for t in faces], all_triangles=True)
+    normals = [(0, 0, 0)] * len(livery.data.loops)
+    for face in livery.data.polygons:
+        for index in face.loop_indices:
+            point = livery.data.vertices[livery.data.loops[index].vertex_index].co
+            options = [hit for hit in tree.find_nearest_range(point, .012)
+                       if hit[1].dot(face.normal) > .94]
+            if not options:
+                normals[index] = tuple(face.normal)
+                continue
+            nearest, _, triangle_id, _ = min(options, key=lambda hit: hit[3])
+            triangle = faces[triangle_id]
+            a, b, c = [verts[v] for v in triangle.vertices]
+            ab, ac, delta = b - a, c - a, nearest - a
+            aa, bb, cross = ab.length_squared, ac.length_squared, ab.dot(ac)
+            den = aa * bb - cross * cross
+            if den < 1e-16:
+                normals[index] = tuple(face.normal)
+                continue
+            u = (bb * delta.dot(ab) - cross * delta.dot(ac)) / den
+            v = (aa * delta.dot(ac) - cross * delta.dot(ab)) / den
+            split = [donor.corner_normals[j].vector for j in triangle.loops]
+            normals[index] = tuple((split[0] * (1 - u - v) + split[1] * u + split[2] * v).normalized())
+        face.use_smooth = True
+    livery.data.normals_split_custom_set(normals)
 
 
 def build():
@@ -827,16 +935,19 @@ def build():
         ((-.485, 1.01, .073), (.485, 1.01, .073), (.485, 1.01, .126), (-.485, 1.01, .126)),
         ((-.708, .53, .075), (.708, .53, .075), (.708, .53, .147), (-.708, .53, .147)),
         ((-.769, -.811, .076), (.769, -.811, .076), (.769, -.811, .141), (-.769, -.811, .141)),
-        ((-.711, -1.717, .080), (.711, -1.717, .080), (.711, -1.717, .150), (-.711, -1.717, .150)),
+        ((-.733, -1.622, .080), (.733, -1.622, .080), (.733, -1.622, .150), (-.733, -1.622, .150)),
     ]
     tray = loft("Undertray", floor_sections, m["Charcoal"])
     body = join("Body", [skin, tray, *build_undertray_details(m)])
-    add_well_liners(body, m)
     wheels = [
         build_wheel(m, "Wheel_" + axle + side, x, y)
         for axle, y in (("F", HALF_BASE), ("R", -HALF_BASE))
         for side, x in (("L", -HALF_TRACK), ("R", HALF_TRACK))
     ]
+    add_well_liners(body, m, wheels)
+    for mesh_obj in (body, canopy, *wheels):
+        smooth_mesh(mesh_obj)
+    match_livery_normals(livery, body)
     root = bpy.data.objects.new("V720R", None)
     bpy.context.scene.collection.objects.link(root)
     shift = Matrix.Translation((0, 0, -BODY_ORIGIN_HEIGHT))
@@ -851,7 +962,7 @@ def build():
     return root, [body, canopy, livery, *wheels]
 
 
-def clearance_planes():
+def clearance_planes(radius, half_width):
     """Tangent half-spaces that together contain the entire swept tyre."""
     normals = [(0, 0, -1), (0, 0, 1)]
     for pitch in range(-75, 76, 15):
@@ -859,7 +970,7 @@ def clearance_planes():
         for yaw in range(0, 360, 15):
             n = (c * math.cos(math.radians(yaw)), c * math.sin(math.radians(yaw)), z)
             normals.append(n)
-    return [(Vector(n), tyre_support(n)) for n in normals]
+    return [(Vector(n), tyre_support(n, radius, half_width)) for n in normals]
 
 
 def triangle_enters_envelope(tri, planes, margin):
@@ -887,15 +998,16 @@ def triangle_enters_envelope(tri, planes, margin):
     return True
 
 
-def check_front_clearance(objects):
+def check_front_clearance(objects, front_wheels):
     limit = .080
-    planes = clearance_planes()
-    extent = tuple(tyre_support(n) + limit for n in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
     for obj in objects:
         obj.data.calc_loop_triangles()
     reports = {}
-    for side in (-1, 1):
-        origin = Vector((side * HALF_TRACK, HALF_BASE, WHEEL_R - BODY_ORIGIN_HEIGHT))
+    for wheel in front_wheels:
+        origin = wheel.location
+        radius, half_width = wheel_dimensions(wheel)
+        planes = clearance_planes(radius, half_width)
+        extent = tuple(tyre_support(n, radius, half_width) + limit for n in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
         candidates = []
         for obj in objects:
             vertices = [v.co - origin for v in obj.data.vertices]
@@ -921,7 +1033,7 @@ def check_front_clearance(objects):
                 high = middle
             else:
                 low = middle
-        reports["FL" if side < 0 else "FR"] = math.floor(low * 10000) / 10
+        reports[wheel.name.removeprefix("Wheel_")] = math.floor(low * 10000) / 10
     return reports
 
 
@@ -1026,7 +1138,7 @@ def export_fbx(root, path):
     bpy.ops.export_scene.fbx(
         filepath=path, use_selection=True, object_types={"EMPTY", "MESH"},
         apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS", bake_space_transform=True,
-        axis_forward="Y", axis_up="Z", mesh_smooth_type="FACE", use_mesh_modifiers=True,
+        axis_forward="Y", axis_up="Z", mesh_smooth_type="EDGE", use_mesh_modifiers=True,
         add_leaf_bones=False, bake_anim=False, path_mode="AUTO")
     root.rotation_euler.z -= math.pi
     bpy.context.view_layer.update()
@@ -1049,7 +1161,7 @@ def main():
             os.remove(marker)
     try:
         root, objects = build()
-        clearances = check_front_clearance(objects[:3])
+        clearances = check_front_clearance(objects[:3], objects[3:5])
         stats = {}
         for obj in objects:
             obj.data.calc_loop_triangles()
