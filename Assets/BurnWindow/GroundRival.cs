@@ -4,6 +4,7 @@ namespace BurnWindow
 {
     internal sealed class GroundRival : IArcadeRival
     {
+        internal const float LeadArcadePace = 74f;
         private readonly GroundCourse course;
         private readonly GroundDriving car;
         private readonly Transform[] wheels;
@@ -22,7 +23,7 @@ namespace BurnWindow
             car = (GroundDriving)vehicle;
             wheels = models;
             car.Body.name = ArcadeRace.Names[id] + " / " + GroundCourse.Car;
-            pace = (id == 1 ? 46f : id == 2 ? 42f : 39f) *
+            pace = (car.Arcade ? (id == 1 ? LeadArcadePace : id == 2 ? 68f : 63f) : id == 1 ? 46f : id == 2 ? 42f : 39f) *
                 (difficulty == ArcadeDifficulty.Easy ? .87f : difficulty == ArcadeDifficulty.Hard ? 1.06f : 1f);
             preferredLane = id == 1 ? -GroundTimeTrial.GridLane : id == 2 ? GroundTimeTrial.GridLane : 0f;
         }
@@ -82,7 +83,9 @@ namespace BurnWindow
             }
 
             lane = Mathf.MoveTowards(lane, preferredLane, dt);
-            car.Step(GroundTimeTrial.Guide(course, car, station, false, targetSpeed, lane), dt);
+            car.Step(GroundTimeTrial.Guide(course, car, station, false, targetSpeed, lane,
+                // Slower rivals and easier settings also brake earlier and corner slower.
+                pace / LeadArcadePace), dt);
             var motion = new RaceMotion(before, position, gateContact: contact, routeProgress: station);
             before = position;
             contact = false;

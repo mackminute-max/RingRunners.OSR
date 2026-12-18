@@ -7,7 +7,7 @@ namespace BurnWindow
     // It drives through the same stick, trigger and R1 inputs a player has.
     internal sealed class GroundArcadeVerification
     {
-        private enum Kind { Turn, Slalom, Drift }
+        private enum Kind { Turn, Slalom, Drift, Lap }
 
         // Speed is in m/s. Size is the slalom cone spacing in metres, or the drift direction.
         private static readonly (string Name, Kind Test, float Speed, float Size)[] Tests =
@@ -18,7 +18,10 @@ namespace BurnWindow
             ("Slalom, 16 m cones at 16 m/s", Kind.Slalom, 16f, 16f),
             ("Slalom, 25 m cones at 25 m/s", Kind.Slalom, 25f, 25f),
             ("Drift right from 30 m/s", Kind.Drift, 30f, 1f),
-            ("Drift left from 40 m/s", Kind.Drift, 40f, -1f)
+            ("Drift left from 40 m/s", Kind.Drift, 40f, -1f),
+            ("Copper Ridge, slowest easy rival", Kind.Lap, 63f * .87f, 0f),
+            ("Copper Ridge, lead rival", Kind.Lap, GroundRival.LeadArcadePace, 0f),
+            ("Copper Ridge, lead hard rival", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 0f)
         };
 
         private const int Cones = 8;
@@ -32,7 +35,11 @@ namespace BurnWindow
         private int test, failures, cone, cleared;
         private float elapsed, turned, driftSeconds, peakSlide, speedSum;
         private int speedSamples;
-        private Vector3 previousHeading;
+        private Vector3 previousHeading, previousPosition;
+        private GroundCourse course;
+        private TimedGates timing;
+        private GameObject lapRoot;
+        private float station;
 
         internal bool Done => test == Tests.Length;
         internal int Failures => failures;
@@ -48,6 +55,11 @@ namespace BurnWindow
             if (Done)
                 return;
             var current = Tests[test];
+            if (current.Test == Kind.Lap)
+            {
+                StepLap(current.Speed, dt);
+                return;
+            }
             if (car == null)
                 Start(current.Speed);
 
@@ -152,6 +164,53 @@ namespace BurnWindow
             }
 
             car.Step(input, dt);
+        }
+
+        // The route the rivals drive, at their speed: every gate, no hard hits, without leaving the course.
+        private void StepLap(float pace, float dt)
+        {
+            if (car == null)
+            {
+                pad.gameObject.SetActive(false);
+                lapRoot = new GameObject("Arcade test Copper Ridge");
+                lapRoot.transform.SetParent(pad.parent, false);
+                course = new GroundCourse(lapRoot.transform);
+                timing = new TimedGates(course.Gates, allowLapSkip: false);
+                car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
+                    profile: GroundHandlingProfile.Planted(), tuningOverride: stockTuning).Vehicle;
+                station = 8f;
+                GroundCourse.Frame start = course.Sample(station);
+                car.Reset(start.At(0f, .25f), start.Rotation);
+                Physics.SyncTransforms();
+                previousPosition = car.Body.position;
+                elapsed = speedSum = 0f;
+            }
+            else
+                timing.Step(previousPosition, car.Body.position, dt);
+
+            Vector3 position = car.Body.position;
+            previousPosition = position;
+            station = course.StationNear(position, station);
+            GroundCourse.Frame frame = course.Sample(station);
+            float offset = Mathf.Abs(Vector3.Dot(position - frame.Center, frame.Right));
+            speedSum = Mathf.Max(speedSum, car.Speed);
+            elapsed += dt;
+            bool lost = offset > 12f || position.y < frame.Center.y - 3f;
+            if (timing.Finished || lost || timing.MissedGates > 0 || elapsed > 120f)
+            {
+                Report(timing.Finished && !lost && timing.MissedGates == 0 && timing.Collisions == 0, FormattableString.Invariant(
+                    $"time {timing.Elapsed:F2} s, top {speedSum:F1} m/s, gate {timing.Next}, missed {timing.MissedGates}, hits {timing.Collisions}, off course {lost}"));
+                lapRoot.SetActive(false);
+                UnityEngine.Object.Destroy(lapRoot);
+                return;
+            }
+            car.Step(GroundTimeTrial.Guide(course, car, station, false, pace, 0f, pace / GroundRival.LeadArcadePace), dt);
+        }
+
+        private void LapContact(Collision collision)
+        {
+            if (collision.relativeVelocity.magnitude >= 6f)
+                timing.AddCollision();
         }
 
         private void Start(float speed)

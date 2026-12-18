@@ -397,17 +397,21 @@ namespace BurnWindow
             secondRun ? (Riding ? 23f : 29f) : (Riding ? 45f : 49f));
 
         internal static GroundInput Guide(GroundCourse course, IGroundVehicle vehicle, float station, bool riding,
-            float targetSpeed, float lane = 0f)
+            float targetSpeed, float lane = 0f, float skill = 1f)
         {
             Vector3 forward = vehicle.Body.rotation * Vector3.forward;
             Vector3 flatForward = Vector3.ProjectOnPlane(forward, Vector3.up).normalized;
             float look = riding ? 4.8f + vehicle.Speed * .97f :
+                vehicle is GroundDriving { Arcade: true } ? Mathf.Lerp(5f, 26f, Mathf.InverseLerp(0, 80f, vehicle.Speed)) :
                 Mathf.Lerp(4.5f, 15f, Mathf.InverseLerp(0, 48f, vehicle.Speed));
             Vector3 to = course.Sample(station + look).At(lane) - vehicle.Body.position;
             float angle = Vector3.SignedAngle(flatForward, Vector3.ProjectOnPlane(to, Vector3.up), Vector3.up);
-            float cornering = riding ? 3.1f : 8.6f;
-            float braking = riding ? 4.8f : 6.8f;
-            for (float ahead = 0f; ahead < 105f; ahead += 8f)
+            // Arcade cars corner and brake much harder, and need to see further ahead at their speeds.
+            bool arcadeCar = vehicle is GroundDriving { Arcade: true };
+            float cornering = riding ? 3.1f : arcadeCar ? 17f * skill * skill : 8.6f;
+            float braking = riding ? 4.8f : arcadeCar ? 12f * skill : 6.8f;
+            float horizon = arcadeCar ? 260f : 105f;
+            for (float ahead = 0f; ahead < horizon; ahead += 8f)
             {
                 Vector3 a = course.Sample(station + ahead).Forward;
                 Vector3 b = course.Sample(station + ahead + 14f).Forward;
