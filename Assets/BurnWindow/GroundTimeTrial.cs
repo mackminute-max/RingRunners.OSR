@@ -157,8 +157,14 @@ namespace BurnWindow
             }
 
             profile = playerSession?.PlayerProfile(profile) ?? profile ?? GroundHandlingProfile.Club();
-            (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint, profile.WheelRadius);
-            var car = new GroundDriving(body, surface, profile, carWheels, tuningOverride);
+            (Transform model, Transform[] carWheels, GroundCarRig rig) = CreateBody(body.transform, paint, profile.WheelRadius);
+            if (rig != null)
+            {
+                // Fit the physics to the model: wheel positions and size, ride height, chassis box, hood seat.
+                rig.FitCollider(collider, rig.Apply(profile));
+                GroundCarView.Add(body, rig.HoodSeat, GroundCarRig.HoodPitch);
+            }
+            var car = new GroundDriving(body, surface, profile, carWheels, tuningOverride, rig);
             playerSession?.Register(car);
             return (car, model, carWheels);
         }
@@ -668,19 +674,21 @@ namespace BurnWindow
         internal const string GroundCarModel = "Ground/Vanden_V720R";
         private static readonly string[] WheelNames = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
 
-        // Vanden V-720R Club Touring, built by tools/blender/vanden_v720r.py. Its origin is the rigidbody
-        // origin and its wheels sit on the GroundHandlingProfile.Club mounts, so the physics is unchanged.
-        private static (Transform, Transform[]) CreateBody(Transform root, Color? paint, float wheelRadius)
+        // Vanden V-720R Club Touring, built by tools/blender/vanden_v720r.py. The model sets the car's
+        // geometry: CreateBody reads its wheel hubs, wheel size and body size into a GroundCarRig, and the
+        // physics is fitted to that. Its origin is 0.23 m above the ground at rest.
+        private static (Transform, Transform[], GroundCarRig) CreateBody(Transform root, Color? paint, float wheelRadius)
         {
             var prefab = Resources.Load<GameObject>(GroundCarModel);
             if (prefab == null)
-                return CreateGreyBox(root, paint, wheelRadius);
-            // The imported root carries Unity's FBX axis conversion, so it hangs under a clean body transform.
+                return GreyBox(root, paint, wheelRadius);
+            // The imported root carries Unity's FBX axis conversion, so it hangs under a clean body transform,
+            // through an offset that centres the model between its wheels.
             var shell = new GameObject("V-720R body").transform;
             shell.SetParent(root, false);
-            Instantiate(prefab, shell, false).name = "V-720R model";
-            // Hood camera: over the front of the canopy, with the nose and both front housings in view.
-            GroundCarView.Add(root.gameObject, new Vector3(0f, .86f, .8f), 4f);
+            var offset = new GameObject("V-720R centring").transform;
+            offset.SetParent(shell, false);
+            Instantiate(prefab, offset, false).name = "V-720R model";
             var cache = new System.Collections.Generic.Dictionary<string, Material>();
             foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
             {
@@ -697,23 +705,74 @@ namespace BurnWindow
             foreach (Collider collider in shell.GetComponentsInChildren<Collider>())
                 Destroy(collider);
 
-            var wheels = new Transform[WheelNames.Length];
+            var meshes = new Transform[WheelNames.Length];
+            Vector3 centre = Vector3.zero;
             for (int i = 0; i < WheelNames.Length; i++)
             {
-                Transform wheel = FindChild(shell, WheelNames[i]);
-                if (wheel == null)
+                meshes[i] = FindChild(shell, WheelNames[i]);
+                if (meshes[i] == null)
                 {
                     Destroy(shell.gameObject);
-                    return CreateGreyBox(root, paint, wheelRadius);
+                    return GreyBox(root, paint, wheelRadius);
                 }
+                centre += shell.InverseTransformPoint(meshes[i].position) / WheelNames.Length;
+            }
+            offset.localPosition = new Vector3(-centre.x, 0f, -centre.z);
+
+            // Read the layout before the wheels move: wheel size, body and canopy bounds in body space.
+            float radius = 0f;
+            Bounds body = default, canopy = default;
+            bool haveBody = false;
+            foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
+            {
+                Bounds local = LocalBounds(shell, renderer);
+                if (System.Array.Exists(meshes, wheel => renderer.transform.IsChildOf(wheel)))
+                {
+                    radius = Mathf.Max(radius, local.extents.y);
+                    continue;
+                }
+                if (renderer.name.StartsWith("Canopy"))
+                    canopy = local;
+                if (haveBody)
+                    body.Encapsulate(local);
+                else
+                {
+                    body = local;
+                    haveBody = true;
+                }
+            }
+
+            var wheels = new Transform[WheelNames.Length];
+            var hubs = new Vector3[WheelNames.Length];
+            for (int i = 0; i < WheelNames.Length; i++)
+            {
                 // DrawWheels drives the hub's local position and rotation, so the mesh hangs under a clean hub.
                 var hub = new GameObject("Wheel hub").transform;
                 hub.SetParent(shell, false);
-                hub.localPosition = shell.InverseTransformPoint(wheel.position);
-                wheel.SetParent(hub, true);
+                hub.localPosition = hubs[i] = shell.InverseTransformPoint(meshes[i].position);
+                meshes[i].SetParent(hub, true);
                 wheels[i] = hub;
             }
-            return (shell, wheels);
+            return (shell, wheels, new GroundCarRig(hubs, radius, body, canopy));
+        }
+
+        private static Bounds LocalBounds(Transform space, Renderer renderer)
+        {
+            Bounds world = renderer.bounds;
+            var local = new Bounds(space.InverseTransformPoint(world.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = world.center + Vector3.Scale(world.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                local.Encapsulate(space.InverseTransformPoint(corner));
+            }
+            return local;
+        }
+
+        private static (Transform, Transform[], GroundCarRig) GreyBox(Transform root, Color? paint, float wheelRadius)
+        {
+            (Transform shell, Transform[] wheels) = CreateGreyBox(root, paint, wheelRadius);
+            return (shell, wheels, null);
         }
 
         private static Transform FindChild(Transform parent, string name)
