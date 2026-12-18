@@ -18,3 +18,12 @@ GroundHandlingProfile.Club mounts (x +-0.86, y 0.13, z +-1.35, radius 0.36), so 
 Check an import with `Unity.exe -batchmode -nographics -quit -projectPath . -executeMethod BurnWindow.Editor.GroundModelCheck.Run`.
 `Livery` is a separate object and material set from the base paint. In game, `GroundTimeTrial.CreateBody`
 maps the model's materials by name and tints `V720R_Paint` with the car's catalog or rival colour.
+
+`rr_trackside_kit.py` (with `rr_trackside_common.py`) builds the Ground trackside kit: barriers, kerbs, catch
+fence, impact stack, start/finish gantry, grandstand and roof, pit garage, light tower, billboard and dome
+pylon. See `TRACKSIDE.md` for origins, sockets and materials. Rebuild and re-export into Unity:
+
+    bash tools/blender/run_blender.sh tools/blender/rr_trackside_kit.py <scratch-dir> --render --fbx-dir "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Track"
+
+The FBX metas keep Read/Write on so the venue can static-batch them. Check an import with
+`-executeMethod BurnWindow.Editor.TrackKitCheck.Run`. The Ringward Dome course (`RingwardDome.cs`) places them.

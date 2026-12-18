@@ -14,9 +14,11 @@ namespace BurnWindow
         internal Vector3[] Points { get; private set; }
         internal float[] Bank { get; private set; }
         internal Vector3 Middle { get; private set; }
+        // The domed Saturn venue dressed with the Blender trackside kit.
+        internal bool Dome { get; private set; }
 
         private static GroundLayout[] layouts;
-        private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(), GrandPrix() };
+        private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(false), GrandPrix(), Oval(true) };
 
         internal static int Count => Layouts.Length;
         internal static GroundLayout Get(int index) => Layouts[index >= 0 && index < Layouts.Length ? index : 0];
@@ -25,7 +27,7 @@ namespace BurnWindow
         {
             if (!Closed)
                 return motorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
-            string course = Index == 1 ? "ringward-oval" : "kraken-grand-prix";
+            string course = Index switch { 1 => "ringward-oval", 3 => "ringward-dome", _ => "kraken-grand-prix" };
             return $"{course}-{(motorcycle ? "mr12" : "stock")}-{laps}lap-v1";
         }
 
@@ -48,7 +50,7 @@ namespace BurnWindow
         };
 
         // Two 500 m straights joined by banked half circles of 130 m radius, run anticlockwise.
-        private static GroundLayout Oval()
+        private static GroundLayout Oval(bool dome)
         {
             const float straight = 500f, radius = 130f, bank = 10f;
             var points = new List<Vector3>();
@@ -75,9 +77,11 @@ namespace BurnWindow
             }
             return new GroundLayout
             {
-                Index = 1,
-                Name = "Ringward Oval",
-                Description = "Flat-out straights and two banked turns.",
+                Index = dome ? 3 : 1,
+                Name = dome ? "Ringward Dome" : "Ringward Oval",
+                Description = dome ? "The oval under a pressure dome, floodlit beneath Saturn." :
+                    "Flat-out straights and two banked turns.",
+                Dome = dome,
                 Closed = true,
                 RoadHalf = 8f,
                 Points = points.ToArray(),

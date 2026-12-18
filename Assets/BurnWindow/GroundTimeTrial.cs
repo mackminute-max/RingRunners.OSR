@@ -58,7 +58,8 @@ namespace BurnWindow
             seasonEvent = GroundSeasonEvent.Pending;
             GroundSeasonEvent.Pending = null;
             // Season rounds are always run on Copper Ridge.
-            course = new GroundCourse(transform, seasonEvent == null ? TitanHub.GroundCourseIndex : GroundCourse.CopperRidgeIndex);
+            course = new GroundCourse(transform, seasonEvent != null ? GroundCourse.CopperRidgeIndex :
+                TrialVerification.RingwardDomeSmoke ? GroundCourse.RingwardDomeIndex : TitanHub.GroundCourseIndex);
             laps = course.Closed ? TitanHub.GroundLaps : 1;
             timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
@@ -106,6 +107,11 @@ namespace BurnWindow
                 if (arcade == null)
                 {
                     FailArcade("The hub did not start a car Arcade race.");
+                    return;
+                }
+                if (TrialVerification.RingwardDomeSmoke && course.MissingKitAssets > 0)
+                {
+                    FailArcade($"Ringward Dome is missing {course.MissingKitAssets} trackside kit models.");
                     return;
                 }
                 Time.timeScale = 6f;

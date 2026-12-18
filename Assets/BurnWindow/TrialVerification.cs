@@ -61,7 +61,9 @@ namespace BurnWindow
         internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
-        internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke");
+        internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke") || RingwardDomeSmoke;
+        // An Arcade race on the domed oval, which also checks that the trackside kit loaded.
+        internal static bool RingwardDomeSmoke => Has("-ringward-dome-smoke");
         internal static bool GroundChampionshipSmoke => Has("-ground-championship-smoke");
 
         internal static IEnumerator StartGroundRace(TitanHub hub)
