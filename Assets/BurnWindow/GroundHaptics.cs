@@ -26,8 +26,8 @@ namespace BurnWindow
             FlightFeedbackTuning tuning = settings.TitanFeedback;
             float now = Time.unscaledTime;
             float rumble = settings.FlightRumble ? tuning.Rumble : 0f;
-            int low = Percent(rumble * (car.AccelerationVibration * .16f + car.BrakingVibration * .11f + car.RoadVibration * .13f));
-            int high = Percent(rumble * (car.BrakingVibration * .10f + car.RoadVibration * .23f));
+            int low = Percent(rumble * (car.AccelerationVibration * .08f + car.BrakingVibration * .055f + car.RoadVibration * .065f));
+            int high = Percent(rumble * (car.BrakingVibration * .05f + car.RoadVibration * .115f));
 
             int left = 0;
             int right = 0;
@@ -44,9 +44,9 @@ namespace BurnWindow
                 if (brake <= .05f)
                     brakePulseUntil = 0f;
 
-                float pulse = brake > .05f && (limit || now < brakePulseUntil) && Pulse(now, 8f) ? .16f : 0f;
+                float pulse = brake > .05f && (limit || now < brakePulseUntil) && Pulse(now, 8f) ? .08f : 0f;
                 float brakeEffect = brake * .32f + pulse;
-                float driveEffect = .34f * throttle * car.PowerSlip * (Pulse(now, 10f) ? 1f : .2f);
+                float driveEffect = .17f * throttle * car.PowerSlip * (Pulse(now, 10f) ? 1f : .2f);
                 left = GamepadHaptics.ResistanceLevel(tuning.LeftTrigger * (car.Reversing ? driveEffect : brakeEffect));
                 right = GamepadHaptics.ResistanceLevel(tuning.RightTrigger * (car.Reversing ? brakeEffect : driveEffect));
             }

@@ -115,7 +115,7 @@ namespace BurnWindow
             Vector3 place = Vector3.Lerp(chase.transform.position, desired, blend);
             Quaternion view = Quaternion.LookRotation(focus + direction * 14.6f - place);
             chase.transform.SetPositionAndRotation(place, Quaternion.Slerp(chase.transform.rotation, view, blend));
-            float fov = DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(67f, 75f, vehicle.Speed / 61f);
+            float fov = DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(66f, 90f, Mathf.Pow(Mathf.Clamp01(vehicle.Speed / 55f), .8f));
             chase.fieldOfView = Mathf.Lerp(chase.fieldOfView, fov, blend);
             snap = false;
         }
