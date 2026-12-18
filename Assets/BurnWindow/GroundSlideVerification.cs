@@ -6,8 +6,12 @@ namespace BurnWindow
 {
     internal sealed class GroundSlideVerification
     {
-        private const float SetupTimeout = 25f;
-        private const float ObservationSeconds = 5f;
+        private const float SetupTimeout = 4.5f;
+        private const float ApproachSeconds = .65f;
+        private const float CornerSeconds = 1.5f;
+        private const float RecoverySeconds = 3.5f;
+        private const float PowerLiftSeconds = .4f;
+        private const float MinScoredSpeed = 3f;
         private const float StableHoldSeconds = .5f;
         private const float StableSlipDegrees = 4f;
         private const float StableYawDegreesPerSecond = 10f;
@@ -15,14 +19,24 @@ namespace BurnWindow
         private enum Maneuver { Lift, Power, Flick, Snap }
         private enum Phase { Approach, Corner, Disturb, Recover }
 
-        // Entry speed (m/s), corner radius (m), and duration (s) of the scripted input.
-        private static readonly (string Name, Maneuver Action, float Speed, float Radius, float Pulse)[] Scenarios =
+        // Entry speed (m/s), corner radius (m), scripted hold (s), and stick during the power hit.
+        private static readonly (string Name, Maneuver Action, float Speed, float Radius, float Hold, float PowerStick)[] Scenarios =
         {
-            ("Lift-off at 25 m/s", Maneuver.Lift, 25f, 68f, 0f),
-            ("Lift-off at 35 m/s", Maneuver.Lift, 35f, 120f, 0f),
-            ("Power oversteer", Maneuver.Power, 15f, 22f, .45f),
-            ("Handbrake flick at 25 m/s", Maneuver.Flick, 25f, 0f, .28f),
-            ("Cornering handbrake snap", Maneuver.Snap, 25f, 68f, .16f)
+            ("Lift-off at 25 m/s", Maneuver.Lift, 25f, 68f, 0f, 0f),
+            ("Lift-off at 35 m/s", Maneuver.Lift, 35f, 120f, 0f, 0f),
+            ("Power oversteer (low)", Maneuver.Power, 15f, 22f, .75f, .55f),
+            ("Power oversteer (medium)", Maneuver.Power, 15f, 22f, 1.10f, .8f),
+            ("Power oversteer (high)", Maneuver.Power, 15f, 22f, 1.50f, 1f),
+            ("Handbrake flick at 25 m/s (0.30 s)", Maneuver.Flick, 25f, 0f, .30f, 0f),
+            ("Handbrake flick at 35 m/s (0.55 s)", Maneuver.Flick, 35f, 0f, .55f, 0f),
+            ("Handbrake flick at 45 m/s (0.80 s)", Maneuver.Flick, 45f, 0f, .80f, 0f),
+            ("Powered cornering handbrake snap at 35 m/s (0.50 s)", Maneuver.Snap, 35f, 120f, .50f, 0f)
+        };
+
+        private static readonly (string Name, float Reaction, float SlipGain, float YawDamping, float StickRate)[] Drivers =
+        {
+            ("competent", .2f, 1f / 30f, .08f, 6f),
+            ("sloppy", .3f, 1f / 15f, .02f, 10f)
         };
 
         private static readonly (Func<GroundHandlingProfile> Profile, string Name, GroundStabilityAssist Assist)[] Setups =
@@ -49,27 +63,30 @@ namespace BurnWindow
                 Contacts = car.Contacts;
             }
 
-            internal bool Stable => Speed >= 3f && Contacts >= 3 &&
+            internal bool Stable => Speed >= MinScoredSpeed && Contacts >= 3 &&
                 Mathf.Abs(Slip) <= StableSlipDegrees && Mathf.Abs(Yaw) <= StableYawDegreesPerSecond;
         }
 
         private sealed class Driver
         {
-            internal const float ReactionSeconds = .2f;
-            private const float StickTravelPerSecond = 6f;
             private readonly Queue<Motion> history = new();
+            private readonly int styleIndex;
             private float steer;
+
+            internal Driver(int styleIndex) => this.styleIndex = styleIndex;
+
+            internal float ReactionSeconds => Drivers[styleIndex].Reaction;
 
             internal Motion Observe(Motion actual, float dt)
             {
                 history.Enqueue(actual);
-                int delaySteps = Mathf.CeilToInt(ReactionSeconds / dt);
+                int delaySteps = Mathf.RoundToInt(ReactionSeconds / dt);
                 return history.Count > delaySteps ? history.Dequeue() : default;
             }
 
-            internal GroundInput Controls(float targetSteer, float pedal, bool handbrake, float dt)
+            internal GroundInput Hold(float stick, float pedal, bool handbrake = false)
             {
-                steer = Mathf.MoveTowards(steer, Mathf.Clamp(targetSteer, -1f, 1f), StickTravelPerSecond * dt);
+                steer = stick;
                 return new GroundInput
                 {
                     Steer = steer,
@@ -79,14 +96,17 @@ namespace BurnWindow
                 };
             }
 
-            internal GroundInput Recover(Motion seen, float entrySpeed, float dt)
+            internal GroundInput Recover(Motion seen, float entrySpeed, float powerLift, float dt)
             {
+                var style = Drivers[styleIndex];
                 // Positive slip means the direction of travel is to the right of the nose.
-                float targetSteer = (seen.Slip - .08f * seen.Yaw) / 30f;
+                // The sloppy driver winds on more opposite lock and damps yaw less as the nose comes back.
+                float targetSteer = (seen.Slip - style.YawDamping * seen.Yaw) * style.SlipGain;
+                float stick = Mathf.MoveTowards(steer, Mathf.Clamp(targetSteer, -1f, 1f), style.StickRate * dt);
                 // Coast while sideways, then feed in light throttle or brake once aligned.
                 float aligned = 1f - Mathf.InverseLerp(.75f, 7f, Mathf.Abs(seen.Slip) + .1f * Mathf.Abs(seen.Yaw));
                 float pedal = aligned * Mathf.Clamp((entrySpeed * .85f - seen.Speed) * .15f, -.16f, .22f);
-                return Controls(targetSteer, pedal, false, dt);
+                return Hold(stick, Mathf.Lerp(1f, pedal, powerLift));
             }
         }
 
@@ -96,9 +116,11 @@ namespace BurnWindow
         private GroundDriving car;
         private Driver driver;
         private Phase phase;
-        private int setupIndex, scenarioIndex, recovered, unavailable;
-        private float setupElapsed, cornerElapsed, slideElapsed, cornerSteer, peakSlip;
-        private float? stableSince;
+        private readonly int[] recovered = new int[Drivers.Length];
+        private readonly float?[] recoverableSlip = new float?[Drivers.Length];
+        private int setupIndex, scenarioIndex, driverIndex, unavailable;
+        private float setupElapsed, cornerElapsed, slideElapsed, recoveryElapsed, cornerSteer, inducedSlip, peakSlip;
+        private float? stableSince, powerSlideStarted;
         private Motion entry;
 
         internal GroundSlideVerification(Transform root)
@@ -110,7 +132,7 @@ namespace BurnWindow
         }
 
         private string SetupName => $"{Setups[setupIndex].Name} / {Setups[setupIndex].Assist}";
-        private string ScenarioName => Scenarios[scenarioIndex].Name;
+        private string ScenarioName => $"{Scenarios[scenarioIndex].Name} / {Drivers[driverIndex].Name}";
 
         private void StartScenario()
         {
@@ -118,13 +140,14 @@ namespace BurnWindow
             car = (GroundDriving)GroundTimeTrial.CreateVehicle(pad, asphalt, false, null,
                 profile: setup.Profile(), tuningOverride: stockTuning).Vehicle;
             car.StabilityAssist = setup.Assist;
-            car.Reset(new Vector3(0f, .25f, 0f), Quaternion.identity);
+            // Start rolling with matched wheel speeds, then settle and build the corner on the pad.
+            car.Reset(new Vector3(0f, .25f, 0f), Quaternion.identity, Scenarios[scenarioIndex].Speed);
             Physics.SyncTransforms();
-            driver = new Driver();
+            driver = new Driver(driverIndex);
             phase = Phase.Approach;
-            setupElapsed = cornerElapsed = slideElapsed = peakSlip = 0f;
+            setupElapsed = cornerElapsed = slideElapsed = recoveryElapsed = inducedSlip = peakSlip = 0f;
             cornerSteer = .10f;
-            stableSince = null;
+            stableSince = powerSlideStarted = null;
         }
 
         internal void Step(float dt)
@@ -145,10 +168,9 @@ namespace BurnWindow
 
             var scenario = Scenarios[scenarioIndex];
             Motion seen = driver.Observe(actual, dt);
-            float pedal = .18f + .45f * (scenario.Speed - seen.Speed);
-            bool atSpeed = Mathf.Abs(scenario.Speed - seen.Speed) <= .75f && seen.Contacts >= 3;
+            bool atSpeed = Mathf.Abs(scenario.Speed - actual.Speed) <= .75f && actual.Contacts >= 3;
 
-            if (phase == Phase.Approach && atSpeed)
+            if (phase == Phase.Approach && setupElapsed >= ApproachSeconds && atSpeed)
             {
                 if (scenario.Action == Maneuver.Flick)
                     BeginSlide(actual);
@@ -159,9 +181,9 @@ namespace BurnWindow
             if (phase == Phase.Corner)
             {
                 float targetYaw = scenario.Speed / scenario.Radius;
-                cornerSteer = Mathf.Clamp(cornerSteer + .65f * (targetYaw - seen.Yaw * Mathf.Deg2Rad) * dt, 0f, .65f);
+                cornerSteer = Mathf.Clamp(cornerSteer + .65f * (targetYaw - actual.Yaw * Mathf.Deg2Rad) * dt, 0f, .65f);
                 cornerElapsed += dt;
-                if (cornerElapsed >= 4f && atSpeed && seen.Yaw >= .6f * targetYaw * Mathf.Rad2Deg)
+                if (cornerElapsed >= CornerSeconds && atSpeed && actual.Yaw >= .6f * targetYaw * Mathf.Rad2Deg)
                     BeginSlide(actual);
             }
 
@@ -173,36 +195,56 @@ namespace BurnWindow
                         $"entry timed out at {actual.Speed:F1} m/s, yaw {actual.Yaw:F1} deg/s, {actual.Contacts} contacts"));
                     return;
                 }
-                car.Step(driver.Controls(phase == Phase.Corner ? cornerSteer : 0f, pedal, false, dt), dt);
+                float pedal = .18f + .8f * (scenario.Speed - actual.Speed);
+                car.Step(driver.Hold(phase == Phase.Corner ? cornerSteer : 0f, pedal), dt);
                 setupElapsed += dt;
                 return;
             }
 
-            // Sample every step for the full window, including the disturbance and the reaction delay.
-            peakSlip = Mathf.Max(peakSlip, Mathf.Abs(actual.Slip));
-            if (phase == Phase.Disturb && slideElapsed >= Mathf.Max(Driver.ReactionSeconds, scenario.Pulse))
-                phase = Phase.Recover;
-            if (phase == Phase.Recover && actual.Stable)
-                stableSince ??= slideElapsed;
-            else
-                stableSince = null;
+            float slip = actual.Speed >= MinScoredSpeed ? Mathf.Abs(actual.Slip) : 0f;
+            peakSlip = Mathf.Max(peakSlip, slip);
+            if (phase == Phase.Disturb)
+            {
+                inducedSlip = peakSlip;
+                float releaseAt = scenario.Hold;
+                if (scenario.Action == Maneuver.Power)
+                {
+                    if (slip >= Mathf.Max(8f, Mathf.Abs(entry.Slip) + 5f))
+                        powerSlideStarted ??= slideElapsed;
+                    // Hold full throttle through the onset and the driver's delay. The timed hold
+                    // also gives a bounded exit if this preset never reaches the onset threshold.
+                    releaseAt = Mathf.Max(scenario.Hold, powerSlideStarted ?? scenario.Hold);
+                }
 
-            if (slideElapsed >= ObservationSeconds)
+                float sampleTime = slideElapsed + .5f * dt;
+                if (sampleTime < releaseAt + driver.ReactionSeconds)
+                {
+                    bool holding = sampleTime < scenario.Hold;
+                    GroundInput input = scenario.Action switch
+                    {
+                        Maneuver.Power => driver.Hold(scenario.PowerStick, 1f),
+                        Maneuver.Flick => driver.Hold(holding ? 1f : 0f, 0f, holding),
+                        Maneuver.Snap => driver.Hold(holding ? 1f : cornerSteer, 1f, holding),
+                        _ => driver.Hold(cornerSteer, 0f)
+                    };
+                    car.Step(input, dt);
+                    slideElapsed += dt;
+                    return;
+                }
+
+                phase = Phase.Recover;
+            }
+
+            stableSince = actual.Stable ? stableSince ?? recoveryElapsed : null;
+            if (recoveryElapsed >= RecoverySeconds)
             {
                 ReportResult();
                 return;
             }
 
-            GroundInput input = phase == Phase.Recover ? driver.Recover(seen, scenario.Speed, dt) :
-                scenario.Action switch
-                {
-                    Maneuver.Power => driver.Controls(.85f * cornerSteer, 1f, false, dt),
-                    Maneuver.Flick => driver.Controls(.95f, 0f, slideElapsed < scenario.Pulse, dt),
-                    Maneuver.Snap => driver.Controls(cornerSteer, 0f, slideElapsed < scenario.Pulse, dt),
-                    _ => driver.Controls(cornerSteer, 0f, false, dt)
-                };
-            car.Step(input, dt);
-            slideElapsed += dt;
+            float powerLift = scenario.Action == Maneuver.Power ? recoveryElapsed / PowerLiftSeconds : 1f;
+            car.Step(driver.Recover(seen, scenario.Speed, powerLift, dt), dt);
+            recoveryElapsed += dt;
         }
 
         private void BeginSlide(Motion actual)
@@ -214,15 +256,18 @@ namespace BurnWindow
         private void ReportResult()
         {
             bool spun = peakSlip > 90f;
-            bool stable = stableSince is float since && slideElapsed - since >= StableHoldSeconds;
+            bool stable = stableSince is float since && recoveryElapsed - since >= StableHoldSeconds;
             bool caught = stable && !spun;
             if (caught)
-                recovered++;
+            {
+                recovered[driverIndex]++;
+                recoverableSlip[driverIndex] = Mathf.Max(recoverableSlip[driverIndex] ?? 0f, inducedSlip);
+            }
             string outcome = spun ? "spun" : caught ? "caught" : "unsettled";
-            string stableTime = stable ? FormattableString.Invariant($"{stableSince.Value:F2} s") :
-                FormattableString.Invariant($"not within {ObservationSeconds:F0} s");
+            string stability = stable ? FormattableString.Invariant($"stable from {stableSince.Value:F2} s of recovery") :
+                FormattableString.Invariant($"no sustained stability within {RecoverySeconds:F1} s of recovery");
             Debug.Log(FormattableString.Invariant(
-                $"GROUND SLIDE: {SetupName} / {ScenarioName}, {outcome}, peak slip {peakSlip:F1} deg, stable after {stableTime}, entry {entry.Speed:F1} m/s at {entry.Yaw:F1} deg/s yaw."));
+                $"GROUND SLIDE: {SetupName} / {ScenarioName}, {outcome}, induced slip {inducedSlip:F1} deg, peak slip {peakSlip:F1} deg, {stability}, entry {entry.Speed:F1} m/s at {entry.Yaw:F1} deg/s yaw."));
             NextScenario();
         }
 
@@ -238,10 +283,14 @@ namespace BurnWindow
             car.Body.gameObject.SetActive(false);
             UnityEngine.Object.Destroy(car.Body.gameObject);
             car = null;
+            if (++driverIndex < Drivers.Length)
+                return;
+
+            driverIndex = 0;
             if (++scenarioIndex == Scenarios.Length)
             {
-                Debug.Log($"GROUND SLIDE: {SetupName}, recovered {recovered} of {Scenarios.Length}.");
-                scenarioIndex = recovered = 0;
+                ReportSetup();
+                scenarioIndex = 0;
                 setupIndex++;
             }
 
@@ -253,5 +302,28 @@ namespace BurnWindow
                 Application.Quit(unavailable == 0 ? 0 : 1);
             }
         }
+
+        private void ReportSetup()
+        {
+            int total = 0;
+            float? maxSlip = null;
+            for (int i = 0; i < Drivers.Length; i++)
+            {
+                total += recovered[i];
+                if (recoverableSlip[i] is float slip)
+                    maxSlip = Mathf.Max(maxSlip ?? 0f, slip);
+            }
+
+            Debug.Log($"GROUND SLIDE: {SetupName}, recovered {total} of {Scenarios.Length * Drivers.Length}, recoverable-slip limit {SlipLimit(maxSlip)}.");
+            for (int i = 0; i < Drivers.Length; i++)
+            {
+                Debug.Log($"GROUND SLIDE: {SetupName} / {Drivers[i].Name}, recovered {recovered[i]} of {Scenarios.Length}, recoverable-slip limit {SlipLimit(recoverableSlip[i])}.");
+                recovered[i] = 0;
+                recoverableSlip[i] = null;
+            }
+        }
+
+        private static string SlipLimit(float? limit) => limit is float slip ?
+            FormattableString.Invariant($"{slip:F1} deg") : "none recovered";
     }
 }
