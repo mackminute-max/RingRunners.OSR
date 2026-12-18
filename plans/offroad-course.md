@@ -1,6 +1,8 @@
 # First Offroad Course: Dunehammer (Shangri-La)
 
-Version 1 | 2026-12-18 | Planning only, no game code changed
+Version 1.1 | 2026-12-18 | Planning only, no game code changed
+
+_v1.1: the course now targets the **Vanden V-740R**, Mack's dedicated offroad car (terrain racing prototype, built in its own thread), instead of a V-720R rally setup._
 
 Mack's ask (2026-12-18): plan the first Ground offroad course, built the **hybrid** way, with a list of the assets to model in Blender.
 
@@ -20,7 +22,7 @@ This sits under stage G3 (track catalog) in [ground-roadmap.md](ground-roadmap.m
 | Surfaces | `IGroundSurface.Grip(collider)`: one grip number per collider. Proving ground has GRAVEL .75 and DIRT .85 boxes | Grip and slide feel per **point** on a terrain, blended from paint layers |
 | Arcade handling (PR 27 baseline) | The arcade steering/yaw path does **not** read surface grip; only the sim tire path does (`GroundDriving.cs`, `wheel.Surface`) | Arcade lateral grip, yaw response and traction scaled by the surface under each wheel |
 | Gravity | `GroundSession` already has an **Offroad balance** gravity of 7 m/s², and `ApplyContactWeight` tops grounded wheels back up to Earth grip load | The course sets this itself: floatier air, normal grip on the ground |
-| Suspension | 0.38 m travel, tuned for tarmac | A longer-travel offroad setup (see 4.4) |
+| Suspension | 0.38 m travel, tuned for tarmac | The V-740R's own long-travel handling profile (see 4.4) |
 | Terrain | Titan routes use generated meshes (`TitanTerrain`, `TitanTerrainMesh`); no Unity Terrain yet. Render pipeline is built-in | Unity Terrain + a custom terrain shader (the project already writes its own shaders) |
 | Feedback | Speed FX and haptics; no skid marks or dust yet | Tyre tracks, dust/spray/splash per surface |
 | Blender | `tools/blender/rr_trackside_kit.py` builds the 10 circuit pieces with sockets, `COL_` proxies and shared materials | A second kit script in the same style, `rr_offroad_kit.py` |
@@ -38,7 +40,7 @@ This sits under stage G3 (track catalog) in [ground-roadmap.md](ground-roadmap.m
 | Width | 10-14 m, wider at braking zones and jump landings |
 | Terrain | One 1024 x 1024 m tile, 2049 heightmap (0.5 m per sample), surrounded by a low-detail backdrop (the existing Titan terrain generator) |
 | Gravity | Offroad balance 7 m/s² with the grounded grip top-up |
-| Car | V-720R on a new **Rally** handling preset until a rally body (Redline Outrider) is modeled |
+| Car | **Vanden V-740R** terrain racing prototype: oversized tyres, wide track, long wheelbase, long-travel suspension |
 | Alternate route | One: a high gap-jump line vs a longer, safer low line (sector 7) |
 
 ### Layout (one lap)
@@ -150,9 +152,11 @@ Starting values (tuned on the proving ground, then in PT-O1):
 ### 4.3 Arcade handling must use it
 The PR 27 arcade path currently ignores surface. For offroad it scales, per axle, from the wheels' surfaces: lateral grip (`ArcadeLateralAcceleration`), yaw response (lower on loose ground, so the drift holds), traction (`ArcadeThrust`) and brake bite. Tarmac courses are unaffected because asphalt is 1.0 on that scale. The handling metrics test gets dirt and ice skidpad runs on the proving ground so this stays guarded.
 
-### 4.4 Rally preset and gravity
-- **Rally preset** on the existing profile system: longer travel (about 0.55 m), softer springs, stronger rebound damping, a firm bump stop so big landings do not bottom out hard, raised ride height, slightly lower top-speed grip.
-- **Air control:** a small pitch/roll assist in the air (arcade, like the cars are from 2222) so jumps can be levelled; off for anyone who wants it raw later.
+### 4.4 V-740R handling profile and gravity
+- **V-740R profile** on the existing per-vehicle profile system, made to match its model: wide track and long wheelbase (stable at speed, hard to roll), big tyre radius, long travel (about 0.6-0.7 m, final value read from the model's suspension clearance), soft springs, strong rebound damping, a firm bump stop so big landings do not bottom out hard, high ride height, all-wheel drive feel in the arcade path. Wheel mount points and radius come from the model, like the V-720R.
+- **Before the model lands:** a grey-box V-740R (same physics body and wheel positions as the agreed dimension table) so PT-O1 can run while the art thread finishes. When the real model arrives, it swaps in with no handling change (the V-720R pattern).
+- The two rear **spare tyres** are visual only.
+- **Air control:** a small pitch/roll assist in the air (arcade, like the cars are from 2222) so jumps can be levelled; off for anyone who wants it raw later. The V-740R's long travel means it lands bigger jumps cleanly; the jump table in section 2 is sized for it.
 - **Gravity:** the course loads Offroad balance (7 m/s²) automatically, with the existing grounded grip top-up, as Mack set it (between Earth and Titan-tuned). The dev-panel gravity switch still works for testing.
 
 ---
@@ -161,7 +165,7 @@ The PR 27 arcade path currently ignores surface. For offroad it scales, per axle
 
 Two layers, both cheap enough for a full field of rivals.
 
-1. **Fresh tracks (mesh strips).** Each wheel lays a thin strip mesh on the ground at its contact point while it is loaded, wider and darker when sliding. Texture per surface: dirt ruts, scattered gravel lines, white scratches on ice, dark wet trails out of the ford (they fade after a few metres as the tyre dries). Ring buffer per car (about 1,500 segments; rivals use fewer), fading out over about a minute. Built-in render pipeline has no decal projector, so strips are the right tool.
+1. **Fresh tracks (mesh strips).** Each wheel lays a strip mesh (as wide as the V-740R's big tyres, with a tread-block pattern) on the ground at its contact point while it is loaded, wider and darker when sliding. Texture per surface: dirt ruts, scattered gravel lines, white scratches on ice, dark wet trails out of the ford (they fade after a few metres as the tyre dries). Ring buffer per car (about 1,500 segments; rivals use fewer), fading out over about a minute. Built-in render pipeline has no decal projector, so strips are the right tool.
 2. **Worn racing line (wear map).** A 2048 x 2048 render texture over the 1 km tile. Every wheel paints a soft dab into it; the terrain shader reads it to darken and smooth the ground along the line. Over a race the line visibly beds in, lap after lap, like a real rally-cross track. Reset at race start.
 
 Ruts are visual in v1. Changing the terrain height at runtime rebuilds its collider and is too slow; the "physical" rut feel comes from baked ruts along the racing line in the heightmap (step 3.2.5), which is where a real track has them anyway.
@@ -207,7 +211,7 @@ Priority **A** = needed for the first racing build. **B** = needed before Mack s
 ### Not Blender
 - Terrain textures: CC0 sets gathered for Mack's review, as per the working rules.
 - Tyre-track and dust textures: small textures made in-project.
-- Rally car body (Redline Outrider): a vehicle, a separate asset task when Mack is ready.
+- The V-740R itself: modeled in its own thread from Mack's art handoff, not part of this kit.
 
 **Total to model: 13 required (10 proposed + cliffs, berm edges, ice slabs), 2 optional.** For the first racing build, the A list is 8: marker post, rock set, jump ramp, bale barrier, checkpoint arch, methane crossing, tape fencing, cliff set.
 
@@ -221,11 +225,11 @@ Grey box first, so feel can be judged before art exists.
 |---|---|---|
 | O1 | Surface table + point lookup + arcade surface scaling; dirt/ice skidpad runs in the metrics test | Main thread (needs the feel loop) |
 | O2 | Course data file, terrain builder (base, erosion, carve, berms, jumps, whoops, micro-relief), auto-paint, grey-box stand-ins for assets | Terrain builder is a good Codex brief |
-| O3 | Rally preset + air assist; course loads Offroad balance gravity | Main thread |
+| O3 | V-740R handling profile (grey-box body until the model lands) + air assist; course loads Offroad balance gravity | Main thread |
 | — | **Playtest PT-O1:** Mack drives the grey-box loop: surfaces, jumps, berms, ford | — |
 | O4 | Tyre-track strips, wear map, dust/spray/splash, surface sounds and haptics | Good Codex brief |
 | O5 | Blender A list swapped in (Mack's turnarounds -> Codex models) | Codex via `/codex:rescue` |
-| O6 | Checkpoints, time trial + ghost, rivals with both gully routes, smoke test `-dunehammer-smoke` | Main thread |
+| O6 | Checkpoints, time trial + ghost, rivals in V-740R liveries using both gully routes, smoke test `-dunehammer-smoke` | Main thread |
 | — | **Playtest PT-O2:** full race vs rivals | — |
 | O7 | Blender B/C list, terrain hand-paint pass, lighting | Codex + Mack |
 | — | **Sign-off:** Mack approves Dunehammer v1 | — |
@@ -236,7 +240,7 @@ Grey box first, so feel can be judged before art exists.
 
 1. **Name and venue:** Dunehammer, Shangri-La, as already listed in the ground roadmap.
 2. **Loop, not point-to-point,** so it works for Arcade, seasons and ghosts. A point-to-point rally stage can reuse the same terrain later.
-3. **V-720R with a Rally preset** until a rally car is modeled.
+3. **V-740R** is the course's car. Other Ground cars can enter for fun, but the course, jumps and rival pace are tuned for it.
 4. **One alternate route** (the gully). More can come once rivals handle it well.
 5. **Ruts are visual,** with baked ruts for feel; no live terrain deformation.
 
