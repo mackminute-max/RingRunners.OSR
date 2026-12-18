@@ -276,7 +276,9 @@ namespace BurnWindow
 
         private void DrawLapResults(float width, float y, TimedGates timing)
         {
-            const float column = 132f;
+            // Long races squeeze the columns so every lap stays on screen.
+            float column = Mathf.Min(132f, (width - 20f) / timing.LapCount);
+            int labelSize = column < 100f ? 11 : 14;
             float left = (width - column * timing.LapCount) * .5f;
             int best = timing.BestLapIndex;
             for (int lap = 0; lap < timing.LapCount; lap++)
@@ -284,10 +286,10 @@ namespace BurnWindow
                 float x = left + column * lap;
                 bool fastest = lap == best;
                 Color color = fastest ? alert : phosphor;
-                string label = fastest ? $"LAP {lap + 1} / BEST" : $"LAP {lap + 1}";
+                string label = fastest ? column < 100f ? $"L{lap + 1} BEST" : $"LAP {lap + 1} / BEST" : $"LAP {lap + 1}";
                 string time = lap < timing.CompletedLaps ? TimeText(timing.LapTime(lap)) : "—";
-                Text(new Rect(x, y, column, 20), label, 14, color, TextAnchor.MiddleCenter);
-                Text(new Rect(x, y + 20, column, 28), time, 23, color, TextAnchor.MiddleCenter);
+                Text(new Rect(x, y, column, 20), label, labelSize, color, TextAnchor.MiddleCenter);
+                Text(new Rect(x, y + 20, column, 28), time, column < 100f ? 15 : 23, color, TextAnchor.MiddleCenter);
             }
         }
 

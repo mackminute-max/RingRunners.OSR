@@ -12,6 +12,7 @@ namespace BurnWindow
         private GroundCourse course;
         private IGroundVehicle vehicle;
         private GroundSession groundSession;
+        private int laps;
         private MotorcycleDriving motorcycle;
         private TimedGates timing;
         private ArcadeRace arcade;
@@ -54,10 +55,12 @@ namespace BurnWindow
                 Time.timeScale = 6f;
                 return;
             }
-            course = new GroundCourse(transform);
-            timing = new TimedGates(course.Gates, allowLapSkip: false);
             seasonEvent = GroundSeasonEvent.Pending;
             GroundSeasonEvent.Pending = null;
+            // Season rounds are always run on Copper Ridge.
+            course = new GroundCourse(transform, seasonEvent == null ? TitanHub.GroundCourseIndex : GroundCourse.CopperRidgeIndex);
+            laps = course.Closed ? TitanHub.GroundLaps : 1;
+            timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             Transform shell;
@@ -74,9 +77,10 @@ namespace BurnWindow
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty,
                         groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()));
-                arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
-                    gridOffset: GridOffset, simulateContacts: false);
-                if (seasonEvent == null)
+                arcade = new ArcadeRace(timing, rivals, difficulty, course.Closed ? 100f * laps : 150f, ids,
+                    GridOffset, simulateContacts: false);
+                // The test circuits pay no career rewards.
+                if (seasonEvent == null && course.Layout.Index == GroundCourse.CopperRidgeIndex)
                 {
                     arcade.CareerDiscipline = Discipline.Ground;
                     arcade.CareerEvent = RaceEvent.Find(Discipline.Ground, 0);
@@ -86,7 +90,7 @@ namespace BurnWindow
             {
                 Transform replay = TrialGhost.CreateModel(shell);
                 replay.SetParent(transform, false);
-                ghost = new TrialGhost(useBike ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord, timing, replay, TrialVerification.Folder);
+                ghost = new TrialGhost(course.Layout.RecordId(useBike, laps), timing, replay, TrialVerification.Folder);
             }
             smoke = TrialVerification.GroundSmoke;
             arcadeSmoke = TrialVerification.GroundArcadeSmoke;
@@ -193,6 +197,16 @@ namespace BurnWindow
         internal static float RejoinStation(GroundCourse course, float station, int next)
         {
             // Rejoin before the pending checkpoint and beyond the last one already credited.
+            int gates = course.GateStations.Length;
+            if (course.Closed)
+            {
+                float from = course.GateStations[(next + gates - 1) % gates] + 1f;
+                float span = Mathf.Repeat(course.GateStations[next % gates] - 23f - from, course.Length);
+                float along = Mathf.Repeat(station - 10f - from, course.Length);
+                if (along > span)
+                    along = along > (span + course.Length) * .5f ? 0f : span;
+                return Mathf.Repeat(from + along, course.Length);
+            }
             float previous = next == 0 ? 0f : course.GateStations[next - 1] + 1f;
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
@@ -201,7 +215,7 @@ namespace BurnWindow
         {
             GroundCourse.Frame frame = course.Sample(station);
             float offset = Mathf.Abs(Vector3.Dot(position - frame.Center, frame.Right));
-            bool unsafePosition = offset > 12f || position.y < frame.Center.y - 3f ||
+            bool unsafePosition = offset > course.RoadHalf + 6.2f || position.y < frame.Center.y - 3f ||
                 Vector3.Dot(vehicle.Body.rotation * Vector3.up, Vector3.up) < .26f || motorcycle?.Fallen == true;
             offTrackTime = unsafePosition ? offTrackTime + dt : 0f;
             return offTrackTime > 1.25f;
@@ -318,7 +332,7 @@ namespace BurnWindow
                 {
                     if (!Riding || Time.fixedTime - impactAt > 1.6f)
                         timing.AddCollision();
-                    Reposition(RejoinStation(course, station, timing.Next));
+                    Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                     position = vehicle.Body.position;
                 }
             }
@@ -366,14 +380,14 @@ namespace BurnWindow
                     rejoin = NeedsRejoin(position, dt);
                     if (rejoin)
                     {
-                        Reposition(RejoinStation(course, station, timing.Next));
+                        Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                         before = position = vehicle.Body.position;
                     }
                     if (arcadeSmoke || championshipSmoke)
                         input = Guide(course, vehicle, station, false, 49f, GridLane);
                 }
                 arcade.Step(new RaceMotion(haveBefore ? before : position, position,
-                    crashed: rejoin, routeProgress: station, rejoining: rejoin), dt);
+                    crashed: rejoin, routeProgress: course.LegProgress(station, timing.NextPhysicalGate), rejoining: rejoin), dt);
                 course.SetGate(arcade.Player.Retired ? -1 : timing.ActiveGateIndex);
                 if (arcade.Over)
                 {
@@ -585,7 +599,7 @@ namespace BurnWindow
             Matrix4x4 previous = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             RaceHud hud = RaceHud.Ground;
-            hud.DrawRaceControl(width, GroundCourse.Name, timing, ghost, arcade);
+            hud.DrawRaceControl(width, course.Title, timing, ghost, arcade);
             hud.DrawGround(width, height, vehicle);
             hud.DrawRaceState(width, height, timing, arcade, !launched, false, readyText: Riding ? "READY TO RIDE" : "READY TO DRIVE");
             bool exit = ResultsReady && !DevPanel.BlocksControls && hud.DrawTimeTrialReturn(width, height, timing, settlementError);

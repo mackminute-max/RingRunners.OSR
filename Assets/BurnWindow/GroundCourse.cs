@@ -8,8 +8,7 @@ namespace BurnWindow
     {
         internal const string Name = "Copper Ridge Run";
         internal const string Car = "Vanden V-240 Club";
-        internal const float RoadHalf = 5.8f;
-        private const float Shoulder = 11f;
+        internal const int CopperRidgeIndex = 0;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
@@ -25,6 +24,12 @@ namespace BurnWindow
         internal readonly RaceGate[] Gates = new RaceGate[Markers];
         internal float Length => distances[^1];
         internal Camera Camera { get; }
+        internal GroundLayout Layout { get; }
+        internal bool Closed => Layout.Closed;
+        internal string Title => Layout.Name;
+        internal float RoadHalf => Layout.RoadHalf;
+        internal float MissRadius => Closed ? 40f : float.PositiveInfinity;
+        private float Shoulder => Layout.RoadHalf + 5.2f;
 
         internal readonly struct Frame
         {
@@ -43,39 +48,36 @@ namespace BurnWindow
             internal Vector3 At(float offset, float height = 0f) => Center + Right * offset + Up * height;
         }
 
-        internal GroundCourse(Transform root)
+        internal GroundCourse(Transform root, int index = CopperRidgeIndex)
         {
-            Vector3[] points =
-            {
-                new(0, 2, 0), new(0, 2, 165), new(7, 9, 320), new(74, 22, 431),
-                new(194, 34, 451), new(300, 44, 497), new(317, 48, 589), new(249, 52, 688),
-                new(257, 48, 801), new(343, 32, 890), new(448, 14, 918), new(534, 7, 978),
-                new(534, 4, 1080), new(435, 4, 1149), new(386, 8, 1232), new(428, 14, 1352),
-                new(520, 13, 1482), new(527, 12, 1642)
-            };
-            float[] bank = { 0, 0, -2, -6, 1, 8, 8, -5, -6, 1, 4, 7, 9, -2, -8, -2, 3, 0 };
-            int count = (points.Length - 1) * SamplesPerSection + 1;
+            Layout = GroundLayout.Get(index);
+            Vector3[] points = Layout.Points;
+            float[] bank = Layout.Bank;
+            int sections = Closed ? points.Length : points.Length - 1;
+            int count = sections * SamplesPerSection + 1;
             var positions = new Vector3[count];
             var tilts = new float[count];
             frames = new Frame[count];
             distances = new float[count];
             for (int i = 0; i < count; i++)
             {
-                int section = Mathf.Min(points.Length - 2, i / SamplesPerSection);
+                int section = Mathf.Min(sections - 1, i / SamplesPerSection);
                 float t = (float)(i - section * SamplesPerSection) / SamplesPerSection;
                 Vector3 p = points[section];
-                Vector3 q = points[section + 1];
-                Vector3 a = section == 0 ? 2f * p - q : points[section - 1];
-                Vector3 b = section == points.Length - 2 ? 2f * q - p : points[section + 2];
+                Vector3 q = points[(section + 1) % points.Length];
+                Vector3 a = section > 0 ? points[section - 1] : Closed ? points[^1] : 2f * p - q;
+                Vector3 b = Closed || section < points.Length - 2 ? points[(section + 2) % points.Length] : 2f * q - p;
                 positions[i] = .5f * (2f * p + (q - a) * t + (2f * a - 5f * p + 4f * q - b) * t * t +
                     (3f * p - a - 3f * q + b) * t * t * t);
-                tilts[i] = Mathf.Lerp(bank[section], bank[section + 1], Mathf.SmoothStep(0f, 1f, t));
+                tilts[i] = Mathf.Lerp(bank[section], bank[(section + 1) % bank.Length], Mathf.SmoothStep(0f, 1f, t));
                 if (i > 0)
                     distances[i] = distances[i - 1] + Vector3.Distance(positions[i], positions[i - 1]);
             }
             for (int i = 0; i < count; i++)
             {
-                Vector3 tangent = positions[Mathf.Min(i + 1, count - 1)] - positions[Mathf.Max(i - 1, 0)];
+                // The last sample of a circuit repeats the first, so its neighbours wrap past it.
+                Vector3 tangent = Closed ? positions[(i + 1) % (count - 1)] - positions[(i + count - 2) % (count - 1)] :
+                    positions[Mathf.Min(i + 1, count - 1)] - positions[Mathf.Max(i - 1, 0)];
                 frames[i] = new Frame(positions[i], Quaternion.LookRotation(tangent) * Quaternion.Euler(0, 0, tilts[i]));
             }
 
@@ -94,10 +96,14 @@ namespace BurnWindow
             asphalt = Strip(root, "Banked asphalt", -RoadHalf, RoadHalf, 0f, 0f, road, true);
             leftShoulder = Strip(root, "Left gravel shoulder", -Shoulder, -RoadHalf, 0f, 0f, gravel, true);
             rightShoulder = Strip(root, "Right gravel shoulder", RoadHalf, Shoulder, 0f, 0f, gravel, true);
-            runoffLeft = Strip(root, "Left embankment", -Runoff, -Shoulder, 0f, 0f, soil, true, dropLeft: true);
-            runoffRight = Strip(root, "Right embankment", Shoulder, Runoff, 0f, 0f, soil, true, dropRight: true);
-            ground = Box(root, "Copper basin", new Vector3(267f, -5f, 800f), new Vector3(3000f, 8f, 3600f),
-                Quaternion.identity, soil, true).GetComponent<Collider>();
+            // Circuits sit on flat ground; only the mountain road needs embankments.
+            if (!Closed)
+            {
+                runoffLeft = Strip(root, "Left embankment", -Runoff, -Shoulder, 0f, 0f, soil, true, dropLeft: true);
+                runoffRight = Strip(root, "Right embankment", Shoulder, Runoff, 0f, 0f, soil, true, dropRight: true);
+            }
+            ground = Box(root, "Copper basin", new Vector3(Layout.Middle.x, Closed ? -4.2f : -5f, Layout.Middle.z),
+                new Vector3(3000f, 8f, 3600f), Quaternion.identity, soil, true).GetComponent<Collider>();
             var railContact = new PhysicsMaterial("Guardrail contact")
             {
                 dynamicFriction = .08f, staticFriction = .11f, bounciness = 0f,
@@ -118,8 +124,9 @@ namespace BurnWindow
             signals = new MeshRenderer[Markers][];
             for (int i = 0; i < Markers; i++)
             {
-                bool line = i == 0 || i == Markers - 1;
-                float station = Mathf.Lerp(27f, Length - 53f, i / (float)(Markers - 1));
+                bool line = i == 0 || (!Closed && i == Markers - 1);
+                // A circuit's first marker is its start and finish line, and the rest are spread around the lap.
+                float station = Closed ? 27f + Length * i / Markers : Mathf.Lerp(27f, Length - 53f, i / (float)(Markers - 1));
                 GateStations[i] = station;
                 Frame frame = Sample(station);
                 Gates[i] = new RaceGate(frame.At(0f, 1.25f), frame.Forward, RoadHalf * 2f + 1.1f, 5.5f, frame.Up);
@@ -164,7 +171,7 @@ namespace BurnWindow
 
         internal Frame Sample(float station)
         {
-            station = Mathf.Clamp(station, 0f, Length);
+            station = Closed ? Mathf.Repeat(station, Length) : Mathf.Clamp(station, 0f, Length);
             int index = Array.BinarySearch(distances, station);
             if (index >= 0)
                 return frames[index];
@@ -174,16 +181,22 @@ namespace BurnWindow
                 Quaternion.Slerp(frames[next - 1].Rotation, frames[next].Rotation, t));
         }
 
+        // Race order between two markers. On a circuit the station restarts each lap, so count from the last marker.
+        internal float LegProgress(float station, int gate) => !Closed ? station :
+            Mathf.Repeat(station - GateStations[(gate + Markers - 1) % Markers], Length);
+
         internal float StationNear(Vector3 position, float previous)
         {
             int index = Array.BinarySearch(distances, previous);
             if (index < 0) index = ~index;
-            int start = Mathf.Max(0, index - 24);
-            int end = Mathf.Min(frames.Length - 2, index + 24);
+            int segments = frames.Length - 1;
+            int start = Closed ? index - 24 : Mathf.Max(0, index - 24);
+            int end = Closed ? index + 24 : Mathf.Min(frames.Length - 2, index + 24);
             float station = previous;
             float best = float.PositiveInfinity;
-            for (int i = start; i <= end; i++)
+            for (int k = start; k <= end; k++)
             {
+                int i = (k % segments + segments) % segments;
                 Vector3 offset = position - frames[i].Center;
                 Vector3 segment = frames[i + 1].Center - frames[i].Center;
                 float t = Mathf.Clamp01(Vector3.Dot(offset, segment) / segment.sqrMagnitude);
@@ -282,12 +295,12 @@ namespace BurnWindow
                         new Vector3(.47f, .09f, .025f), rotation * Quaternion.Euler(0f, 0f, side * arm * 36f), amber);
             }
 
-            for (float s = 28; s < Length - 12f; s += 73f)
+            for (float s = 28; !Closed && s < Length - 12f; s += 73f)
             {
                 Frame frame = Sample(s);
                 foreach (int side in new[] { -1, 1 })
                 {
-                    Vector3 abutment = frame.At(side * 10.9f, -.15f);
+                    Vector3 abutment = frame.At(side * (Shoulder - .1f), -.15f);
                     float height = Mathf.Max(1f, abutment.y + 1.3f);
                     Vector3 basePoint = new(abutment.x, -1f + height * .5f, abutment.z);
                     Quaternion alignment = Quaternion.LookRotation(Vector3.ProjectOnPlane(frame.Forward, Vector3.up));
