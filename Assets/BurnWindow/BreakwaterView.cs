@@ -89,7 +89,6 @@ namespace BurnWindow
                 hinge.localPosition = new Vector3(2.04f * side, .26f, -1.73f);
                 Block("Airbrake plate", hinge, new Vector3(.31f * side, 0f, -.33f), new Vector3(.64f, .10f, .75f), enamel);
             }
-            OutlineVehicle.Mark(craft);
             return craft;
         }
 

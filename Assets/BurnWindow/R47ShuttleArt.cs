@@ -89,7 +89,6 @@ namespace BurnWindow
                 new Vector3(.11f, .10f, .11f), lights);
             if (tug)
                 CreateTugFittings(shuttle);
-            OutlineVehicle.Mark(shuttle);
             return shuttle;
         }
 
