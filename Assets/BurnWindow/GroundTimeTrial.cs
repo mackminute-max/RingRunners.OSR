@@ -665,6 +665,8 @@ namespace BurnWindow
             var shell = new GameObject("V-720R body").transform;
             shell.SetParent(root, false);
             Instantiate(prefab, shell, false).name = "V-720R model";
+            // Hood camera: over the front of the canopy, with the nose and both front housings in view.
+            GroundCarView.Add(root.gameObject, new Vector3(0f, .86f, .8f), 4f);
             var cache = new System.Collections.Generic.Dictionary<string, Material>();
             foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
             {
@@ -740,6 +742,7 @@ namespace BurnWindow
         // The CR-04 grey box, kept as a fallback if the model asset is missing.
         private static (Transform, Transform[]) CreateGreyBox(Transform root, Color? paint, float wheelRadius)
         {
+            GroundCarView.Add(root.gameObject, new Vector3(0f, 1.2f, .42f), 4f);
             var shell = new GameObject("CR-04 body").transform;
             shell.SetParent(root, false);
             Material bodyPaint = GroundCourse.Material(paint ?? new Color(.035f, .44f, .39f));
