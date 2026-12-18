@@ -58,6 +58,7 @@ namespace BurnWindow
         internal GroundTelemetry Telemetry { get; private set; }
         internal void EnableTelemetry() => Telemetry = new GroundTelemetry();
         internal GroundHandlingProfile CopyProfile() => profile.Copy();
+        internal bool UsesGripBasedSteeringLock => profile.UseGripBasedSteeringLock;
         internal GroundStabilityAssist StabilityAssist { get; set; } = GroundStabilityAssist.Low;
         internal bool SampleHaptics { get; set; }
         internal float BrakeLimit { get; private set; }
@@ -135,7 +136,7 @@ namespace BurnWindow
             GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
             input.Throttle = Pedal(input.Throttle, profile.ThrottleInputExponent);
             input.Brake = Pedal(input.Brake, profile.BrakeInputExponent);
-            float lockAngle = profile.SteeringLock(Speed) * tuning.Get(GroundChannel.Steering);
+            float lockAngle = AvailableSteeringLock(tuning);
             float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), profile.SteeringInputExponent);
             float steerRate = Mathf.Lerp(profile.LowSpeedSteeringRate, profile.HighSpeedSteeringRate,
                 Mathf.InverseLerp(profile.SteeringRateFadeStartSpeed, profile.SteeringRateFadeEndSpeed, Speed)) *
@@ -199,6 +200,18 @@ namespace BurnWindow
 
         private static float Pedal(float travel, float exponent) =>
             exponent == 1f ? travel : Mathf.Pow(Mathf.Clamp01(travel), Mathf.Max(.1f, exponent));
+
+        private float AvailableSteeringLock(GroundTuning tuning) =>
+            profile.SteeringLock(Speed) * tuning.Get(GroundChannel.Steering);
+
+        internal float StickForSteeringAngle(float angle)
+        {
+            float lockAngle = AvailableSteeringLock(tuningOverride ?? DevPanel.Settings.CarHandling);
+            if (lockAngle <= 0f)
+                return 0f;
+            return Mathf.Sign(angle) * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(angle) / lockAngle),
+                1f / profile.SteeringInputExponent);
+        }
 
         private void MoveSteering(float target, float step)
         {

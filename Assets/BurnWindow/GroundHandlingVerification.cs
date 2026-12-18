@@ -34,22 +34,6 @@ namespace BurnWindow
             public float liftOffYawOvershootDegreesPerSecond;
         }
 
-        private sealed class FlatAsphalt : IGroundSurface
-        {
-            private readonly Collider surface;
-
-            internal FlatAsphalt(GameObject pad)
-            {
-                var box = pad.AddComponent<BoxCollider>();
-                box.center = new Vector3(0f, -.5f, 0f);
-                box.size = new Vector3(3200f, 1f, 3200f);
-                surface = box;
-            }
-
-            public bool IsSurface(Collider collider) => collider == surface;
-            public float Grip(Collider collider) => 1.37f; // Copper Ridge asphalt.
-        }
-
         private Metrics results = new();
         private Metrics baselineRun;
         private readonly GroundTuning stockTuning = new();
@@ -82,7 +66,7 @@ namespace BurnWindow
             GroundSession.ApplyGravity(GroundSession.EarthGravity);
             pad = new GameObject("Handling test asphalt");
             pad.transform.SetParent(root, false);
-            padCar = (GroundDriving)GroundTimeTrial.CreateVehicle(pad.transform, new FlatAsphalt(pad), false, null,
+            padCar = (GroundDriving)GroundTimeTrial.CreateVehicle(pad.transform, new GroundVerificationAsphalt(pad), false, null,
                 profile: GroundHandlingProfile.Current(), tuningOverride: stockTuning).Vehicle;
             car = padCar;
             ResetFlat(0f);
@@ -612,5 +596,21 @@ namespace BurnWindow
         }
 
         private static Vector3 Flat(Vector3 vector) => new(vector.x, 0f, vector.z);
+    }
+
+    internal sealed class GroundVerificationAsphalt : IGroundSurface
+    {
+        private readonly Collider surface;
+
+        internal GroundVerificationAsphalt(GameObject pad)
+        {
+            var box = pad.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, -.5f, 0f);
+            box.size = new Vector3(3200f, 1f, 3200f);
+            surface = box;
+        }
+
+        public bool IsSurface(Collider collider) => collider == surface;
+        public float Grip(Collider collider) => 1.37f; // Copper Ridge asphalt.
     }
 }
