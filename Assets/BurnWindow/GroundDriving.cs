@@ -50,11 +50,13 @@ namespace BurnWindow
         private float airTime, jumpFeedback;
         private int gear;
         private bool reverse;
+        // +1 while drifting with the nose swung to the right, -1 to the left, 0 with grip.
+        private float driftDirection;
 
         private sealed class Wheel
         {
             internal Vector3 Mount, Point, Normal;
-            internal float Length, Load, Surface, Omega, Angle, Steer, SlipDegrees;
+            internal float Length, Load, Surface, Omega, Angle, Steer, ShownSteer, SlipDegrees;
         }
 
         public Rigidbody Body { get; }
@@ -66,7 +68,7 @@ namespace BurnWindow
         internal GroundTelemetry Telemetry { get; private set; }
         internal void EnableTelemetry() => Telemetry = new GroundTelemetry();
         internal GroundHandlingProfile CopyProfile() => profile.Copy();
-        internal bool UsesSpeedSensitiveSteeringLock => profile.UseSteeringLockTable || profile.UseGripBasedSteeringLock;
+        internal bool UsesSpeedSensitiveSteeringLock => profile.Arcade || profile.UseSteeringLockTable || profile.UseGripBasedSteeringLock;
         internal GroundStabilityAssist StabilityAssist { get; set; } = GroundStabilityAssist.Low;
         internal bool SampleHaptics { get; set; }
         internal float BrakeLimit { get; private set; }
@@ -75,6 +77,7 @@ namespace BurnWindow
         internal float AccelerationVibration { get; private set; }
         internal float BrakingVibration { get; private set; }
         internal bool Reversing => reverse;
+        internal bool Drifting => driftDirection != 0f;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null)
@@ -93,7 +96,7 @@ namespace BurnWindow
         {
             float spinScale = profile == null ? 1f : profile.WheelRadius / handlingProfile.WheelRadius;
             profile = handlingProfile;
-            handbrakeRelease = slideRecovery = 0f;
+            handbrakeRelease = slideRecovery = driftDirection = 0f;
             Body.mass = profile.Mass;
             Body.centerOfMass = new Vector3(profile.CenterOfMassX, profile.CenterOfMassY, profile.CenterOfMassZ);
             Body.inertiaTensor = new Vector3(profile.InertiaTensorX, profile.InertiaTensorY, profile.InertiaTensorZ);
@@ -120,7 +123,7 @@ namespace BurnWindow
             Body.linearVelocity = rotation * Vector3.forward * speed;
             Body.angularVelocity = Vector3.zero;
             gear = 0;
-            steering = shiftTimer = RearSlip = 0f;
+            steering = shiftTimer = RearSlip = driftDirection = 0f;
             handbrakeRelease = slideRecovery = airTime = jumpFeedback = 0f;
             reverse = false;
             EngineRpm = profile.IdleRpm;
@@ -129,7 +132,7 @@ namespace BurnWindow
             Telemetry?.Reset(Body.linearVelocity);
             foreach (Wheel wheel in wheels)
             {
-                wheel.Angle = wheel.Steer = wheel.Load = 0f;
+                wheel.Angle = wheel.Steer = wheel.ShownSteer = wheel.Load = 0f;
                 wheel.Omega = speed / profile.WheelRadius;
                 wheel.Length = profile.ResetSuspensionLength;
             }
@@ -153,7 +156,9 @@ namespace BurnWindow
             float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), profile.SteeringInputExponent);
             float target = lockAngle * response + Mathf.Sign(response) * extraLock *
                 Mathf.InverseLerp(ExtraLockResponseStart, 1f, Mathf.Abs(response));
-            float assistTorque = CountersteerHelp(ref target, input, assist, yawRate, signedSpeed, lockAngle + extraLock, dt);
+            // Arcade handling steers the car itself, so the older slide helpers stay out of the way.
+            float assistTorque = profile.Arcade ? 0f :
+                CountersteerHelp(ref target, input, assist, yawRate, signedSpeed, lockAngle + extraLock, dt);
             float steerRate = Mathf.Lerp(profile.LowSpeedSteeringRate, profile.HighSpeedSteeringRate,
                 Mathf.InverseLerp(profile.SteeringRateFadeStartSpeed, profile.SteeringRateFadeEndSpeed, Speed)) *
                 tuning.Get(GroundChannel.Response);
@@ -165,7 +170,8 @@ namespace BurnWindow
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
-                wheel.Steer = i < 2 ? Ackermann(steering, wheel.Mount.x) : 0f;
+                wheel.Steer = i < 2 ? Ackermann(TireSteering(), wheel.Mount.x) : 0f;
+                wheel.ShownSteer = i < 2 ? Ackermann(steering, wheel.Mount.x) : 0f;
                 FindContact(wheel, up, Quaternion.AngleAxis(wheel.Steer, up) * forward);
                 if (wheel.Load > 0f)
                     Contacts++;
@@ -190,7 +196,7 @@ namespace BurnWindow
                 bool rear = i >= 2;
                 float brakeTorque = brake * (rear ? profile.RearBrakeTorque : profile.FrontBrakeTorque) * brakeScale;
                 if (rear && input.Handbrake)
-                    brakeTorque += profile.HandbrakeTorque * tuning.Get(GroundChannel.RearBrake);
+                    brakeTorque += profile.HandbrakeTorque * tuning.Get(GroundChannel.RearBrake) * (Drifting ? .2f : 1f);
                 float drive = rear && (reverse || signedSpeed >= -profile.ForwardReengageSpeed) ? wheelTorque : 0f;
                 float transfer = (rear ? rearTransfer : frontTransfer) * (i % 2 == 0 ? 1f : -1f);
                 ApplyTire(i, wheel.Load + transfer, drive, brakeTorque, forward, up, dt, gripScale, input.Handbrake);
@@ -204,7 +210,9 @@ namespace BurnWindow
             Body.AddTorque(-forward * (rollRate * profile.RollDamper * rollSupport));
             bool highAssist = assist == GroundStabilityAssist.High;
             float yawGain = highAssist ? profile.HighStabilityYawGain : profile.LiftOffYawGain;
-            if (assist != GroundStabilityAssist.Off && yawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
+            if (profile.Arcade)
+                ArcadeHandling(input, tuning, up, forward, signedSpeed, dt);
+            else if (assist != GroundStabilityAssist.Off && yawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
                 StabilizeYaw(input.Throttle, signedSpeed, up, yawGain, highAssist);
             if (Contacts >= 3 && assistTorque != 0f)
                 Body.AddTorque(up * assistTorque);
@@ -216,6 +224,107 @@ namespace BurnWindow
                     Body.AddForceAtPosition(-up * (profile.RearDownforce * Speed * Speed),
                         Body.worldCenterOfMass - forward * profile.HalfWheelbase);
             }
+        }
+
+        private static float ArcadeGravityScale => Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, .5f);
+
+        private float ArcadeMaxTurnRate(float speed, float lockDegrees) => Mathf.Min(profile.ArcadeMaxYawRate,
+            Mathf.Min(profile.ArcadeLateralAcceleration * ArcadeGravityScale / Mathf.Max(1f, speed),
+                speed * Mathf.Tan(lockDegrees * Mathf.Deg2Rad) / (2f * profile.HalfWheelbase)));
+
+        // The front wheels show full lock, but at speed the tires are only turned as far as the path needs.
+        // Turning them further would act as a brake.
+        private float TireSteering()
+        {
+            if (!profile.Arcade || Speed <= 6f)
+                return steering;
+            float needed = Mathf.Atan(2f * profile.HalfWheelbase * profile.ArcadeLateralAcceleration / (Speed * Speed)) *
+                Mathf.Rad2Deg + 3f;
+            return Mathf.Clamp(steering, -needed, needed);
+        }
+
+        private void ArcadeHandling(GroundInput input, GroundTuning tuning, Vector3 up, Vector3 forward, float signedSpeed,
+            float dt)
+        {
+            if (Contacts < 3)
+            {
+                if (Contacts == 0)
+                    driftDirection = 0f;
+                return;
+            }
+
+            Vector3 travel = Vector3.ProjectOnPlane(Body.linearVelocity, up);
+            Vector3 heading = Vector3.ProjectOnPlane(forward, up).normalized;
+            float speed = travel.magnitude;
+            // Positive when the nose points to the right of the direction of travel.
+            float slide = speed > 3f ? -Vector3.SignedAngle(heading, travel, up) : 0f;
+            bool backwards = signedSpeed < 0f;
+            float gravityScale = ArcadeGravityScale;
+
+            float thrust = profile.ArcadeThrust * tuning.Get(GroundChannel.Power) * gravityScale;
+            if (!reverse && signedSpeed > -1f && input.Throttle > 0f)
+            {
+                float fade = Mathf.Clamp01((profile.ArcadeThrustTopSpeed - speed) / 30f);
+                Vector3 push = Drifting && speed > 1f ? travel / speed : heading;
+                Body.AddForce(push * (input.Throttle * thrust * fade), ForceMode.Acceleration);
+            }
+            if (input.Brake > 0f && speed > 1f)
+                Body.AddForce(-travel / speed * (input.Brake * profile.ArcadeBrakeBoost * gravityScale *
+                    Mathf.Clamp01(speed / 5f)), ForceMode.Acceleration);
+
+            float lockDegrees = profile.ArcadeSteeringLock * tuning.Get(GroundChannel.Steering);
+            float command = Mathf.Clamp(steering / Mathf.Max(1f, lockDegrees), -1f, 1f);
+            UpdateDrift(input, command, speed, slide, backwards);
+
+            float yawRate = Vector3.Dot(Body.angularVelocity, up);
+            float targetYaw;
+            if (Drifting)
+            {
+                float into = command * driftDirection;
+                float amount = Mathf.InverseLerp(-.6f, 1f, into);
+                float targetSlide = profile.DriftMaxSlipDegrees * amount;
+                float pathRate = Mathf.Lerp(.1f, 1f, amount) * driftDirection *
+                    Mathf.Min(1.5f, .8f * profile.ArcadeLateralAcceleration * gravityScale / Mathf.Max(8f, speed));
+                if (speed > 1f)
+                    Body.AddForce(Quaternion.AngleAxis(pathRate * Mathf.Rad2Deg * dt, up) * travel - travel,
+                        ForceMode.VelocityChange);
+                targetYaw = pathRate + (targetSlide * driftDirection - slide) * Mathf.Deg2Rad * 3.5f;
+            }
+            else
+            {
+                // A spin or a knock that leaves the car mostly sideways is left to the tires.
+                if (Mathf.Abs(slide) > 100f && !backwards)
+                    return;
+                targetYaw = command * ArcadeMaxTurnRate(speed, lockDegrees) * (backwards ? -1f : 1f);
+                Vector3 wanted = (backwards ? -heading : heading) * speed;
+                if (speed > 3f && !input.Handbrake)
+                {
+                    float turn = profile.ArcadeLateralAcceleration * gravityScale / Mathf.Max(4f, speed) * dt;
+                    Body.AddForce(Vector3.RotateTowards(travel, wanted, turn, 0f) - travel, ForceMode.VelocityChange);
+                }
+            }
+
+            float grip = Mathf.InverseLerp(.5f, 4f, speed);
+            float push2 = Mathf.Clamp((targetYaw - yawRate) * profile.ArcadeYawResponse, -14f, 14f) * gravityScale;
+            Body.AddTorque(up * (push2 * grip), ForceMode.Acceleration);
+        }
+
+        // R1 while steering starts a drift. It ends when the car is straightened out, counter-steered or too slow.
+        private void UpdateDrift(GroundInput input, float command, float speed, float slide, bool backwards)
+        {
+            if (!Drifting)
+            {
+                if (input.Handbrake && !backwards && speed > profile.DriftMinSpeed && Mathf.Abs(command) > .2f)
+                    driftDirection = Mathf.Sign(command);
+                return;
+            }
+
+            float into = command * driftDirection;
+            float held = slide * driftDirection;
+            bool straightened = !input.Handbrake && into < .15f && (held < 22f || input.Throttle < .1f);
+            bool countered = !input.Handbrake && into < -.45f && held < 25f;
+            if (speed < profile.DriftMinSpeed * .7f || backwards || Mathf.Abs(slide) > 100f || straightened || countered)
+                driftDirection = 0f;
         }
 
         private void ResolveDirectionPedals(ref GroundInput input, float signedSpeed)
@@ -269,6 +378,16 @@ namespace BurnWindow
         internal float StickForSteeringAngle(float angle)
         {
             GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
+            if (profile.Arcade)
+            {
+                // Ask for the same turn that this wheel angle would give a car with perfect grip.
+                float speed = Speed;
+                float maximum = ArcadeMaxTurnRate(speed, profile.ArcadeSteeringLock * tuning.Get(GroundChannel.Steering));
+                if (maximum <= .001f)
+                    return Mathf.Clamp(angle / profile.ArcadeSteeringLock, -1f, 1f);
+                float wanted = speed * Mathf.Tan(angle * Mathf.Deg2Rad) / (2f * profile.HalfWheelbase);
+                return Mathf.Sign(angle) * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(wanted) / maximum), 1f / profile.SteeringInputExponent);
+            }
             float lockAngle = AvailableSteeringLock(tuning);
             if (lockAngle <= 0f)
                 return 0f;
@@ -538,6 +657,8 @@ namespace BurnWindow
                 float scale = 1f / Mathf.Max(1f, utilization);
                 longitudinalForce *= scale;
                 lateralForce *= scale;
+                if (Drifting)
+                    lateralForce *= .3f;
                 float falloff = tunedRear ? profile.RearLateralSlipFalloff : profile.LateralSlipFalloff;
                 if (falloff > 0f)
                 {
@@ -613,7 +734,7 @@ namespace BurnWindow
             {
                 Wheel wheel = wheels[i];
                 models[i].localPosition = wheel.Mount - Vector3.up * wheel.Length;
-                models[i].localRotation = Quaternion.Euler(0f, wheel.Steer, 0f) * Quaternion.Euler(wheel.Angle, 0f, 0f);
+                models[i].localRotation = Quaternion.Euler(0f, wheel.ShownSteer, 0f) * Quaternion.Euler(wheel.Angle, 0f, 0f);
             }
         }
     }

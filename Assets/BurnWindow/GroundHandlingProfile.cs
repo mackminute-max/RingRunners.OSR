@@ -138,6 +138,19 @@ namespace BurnWindow
         public float ReverseLimiterStartRpm = 3400f;
         public float ReverseLimiterEndRpm = 3950f;
 
+        // Arcade handling: the stick asks for a turn rate and the car is helped to follow it.
+        public bool Arcade;
+        public float ArcadeSteeringLock = 36f;
+        public float ArcadeStickExponent = 1.15f;
+        public float ArcadeLateralAcceleration = 25f;
+        public float ArcadeMaxYawRate = 2.4f;
+        public float ArcadeYawResponse = 10f;
+        public float ArcadeThrust = 7f;
+        public float ArcadeThrustTopSpeed = 100f;
+        public float ArcadeBrakeBoost = 6f;
+        public float DriftMaxSlipDegrees = 40f;
+        public float DriftMinSpeed = 10f;
+
         public static GroundHandlingProfile Club() => new();
 
         internal const int CurrentPreset = 0;
@@ -151,6 +164,9 @@ namespace BurnWindow
 
         internal float SteeringLock(float speed)
         {
+            if (Arcade)
+                return ArcadeSteeringLock;
+
             if (UseSteeringLockTable)
             {
                 float kph = speed * 3.6f;
@@ -215,6 +231,12 @@ namespace BurnWindow
                 nameof(LateralSlipFalloffEndDegrees), nameof(RollingResistance),
                 nameof(MaxRollingResistanceLoadFraction), nameof(AirborneWheelDamping), nameof(MinWheelOmega),
                 nameof(MaxWheelOmega),
+            }),
+            ("Arcade", new[]
+            {
+                nameof(ArcadeSteeringLock), nameof(ArcadeStickExponent), nameof(ArcadeLateralAcceleration),
+                nameof(ArcadeMaxYawRate), nameof(ArcadeYawResponse), nameof(ArcadeThrust), nameof(ArcadeThrustTopSpeed),
+                nameof(ArcadeBrakeBoost), nameof(DriftMaxSlipDegrees), nameof(DriftMinSpeed),
             }),
             ("Brakes", new[]
             {
@@ -285,6 +307,14 @@ namespace BurnWindow
             profile.SteeringInputExponent = 1.58f;
             profile.SteeringReturnRateMultiplier = preset.SteeringReturnRate;
             profile.DriveTorquePerWheelMultiplier *= preset.Power;
+            profile.Arcade = true;
+            profile.SteeringInputExponent = profile.ArcadeStickExponent;
+            profile.LowSpeedSteeringRate = 260f;
+            profile.HighSpeedSteeringRate = 180f;
+            profile.SteeringReturnRateMultiplier = 1.3f;
+            // Short, shallow shifts so acceleration pulls without pauses.
+            profile.ShiftTime = .07f;
+            profile.ShiftTorqueMultiplier = .85f;
             return profile;
         }
     }

@@ -555,18 +555,19 @@ namespace BurnWindow
             if (velocity.sqrMagnitude > 36f && Vector3.Dot(velocity, heading) > 0f)
                 heading = Vector3.Lerp(heading, velocity.normalized, .28f).normalized;
             Vector3 aim = body.position + Vector3.up * (Riding ? 1.07f : 1.32f);
-            Vector3 desired = aim - heading * (Riding ? 7.15f : 8.9f) + Vector3.up * (Riding ? 2.85f : 3.7f);
+            Vector3 desired = aim - heading * (Riding ? 7.15f : 7.4f) + Vector3.up * (Riding ? 2.85f : 2.8f);
             if (Physics.Linecast(aim, desired, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) &&
                 hit.collider.attachedRigidbody != vehicle.Body)
                 desired = hit.point + hit.normal * .33f;
 
             float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
-            float blend = snapCamera ? 1f : 1f - Mathf.Exp(-12f * dt);
+            float blend = snapCamera ? 1f : 1f - Mathf.Exp((Riding ? -12f : -22f) * dt);
             camera.transform.position = Vector3.Lerp(camera.transform.position, desired, blend);
             Vector3 look = aim + heading * 9f - camera.transform.position;
             camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView,
-                DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(66f, 90f, Mathf.Pow(Mathf.Clamp01(vehicle.Speed / 55f), .8f)), blend);
+                GroundSpeedFx.FieldOfView(vehicle.Speed), blend);
+            GroundSpeedFx.Show(camera, vehicle.Speed);
             snapCamera = false;
         }
 
