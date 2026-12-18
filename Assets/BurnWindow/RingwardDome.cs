@@ -9,7 +9,7 @@ namespace BurnWindow
     internal sealed partial class GroundCourse
     {
         private const float BarrierPitch = 3f;
-        private const float DomeSpring = 41.14f;   // height of the pylon arm tips, where the ribs start
+        private float DomeSpring = 41.14f;         // where the ribs start: pylon arm tips, or the wall top
         private float DomeRise;
         private float DomeFoot;                    // pylon distance from the dome's centre line
         private Vector3 DomeSouth, DomeNorth;      // ends of the dome's centre line, which runs along world Z
@@ -18,6 +18,10 @@ namespace BurnWindow
 
         internal int MissingKitAssets { get; private set; }
         internal int Infield => infield;
+        private Texture2D[] banners = new Texture2D[0];
+        private int bannerIndex;
+        private readonly Dictionary<Texture2D, Material> screens = new();
+        private readonly Dictionary<Texture2D, Material> prints = new();
 
         private void BuildDome(Transform root)
         {
@@ -103,6 +107,9 @@ namespace BurnWindow
             }
 
             // Billboards behind the barriers, light towers around the circuit, wherever no other road is near.
+            // The billboards are glowing screens showing the sponsor banners.
+            banners = Resources.LoadAll<Texture2D>("Ground/Banners");
+            System.Array.Sort(banners, (a, b) => string.CompareOrdinal(a.name, b.name));
             for (float s = 40f; s < Length - 20f; s += 115f)
             {
                 Frame frame = Sample(s);
@@ -110,7 +117,10 @@ namespace BurnWindow
                 Vector3 at = Ground(frame.At(side * (Shoulder + 1.6f)));
                 if (!Clear(at, Shoulder + 1f, taken))
                     continue;
-                kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                GameObject sign = kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                Transform face = sign != null ? TracksideKit.Find(sign, "Sign_Face") : null;
+                if (face != null && banners.Length > 0)
+                    face.GetComponent<Renderer>().sharedMaterial = BannerScreen(banners[bannerIndex++ % banners.Length]);
                 taken.Add((at, 3f));
             }
             for (float s = 20f; s < Length; s += 68f)
@@ -129,7 +139,10 @@ namespace BurnWindow
                 }
             }
 
-            BuildDomeShell(kit, venue, materials);
+            if (Layout.DomeWall)
+                BuildWalledShell(venue, materials);
+            else
+                BuildDomeShell(kit, venue, materials);
             BuildSkyline(venue);
             StaticBatchingUtility.Combine(venue.gameObject);
             if (TrialVerification.Has("-dome-shots"))
@@ -318,15 +331,21 @@ namespace BurnWindow
 
             // Faint glazing between the ribs.
             float perimeter = 2f * straight + 2f * arc;
-            const int around = 240, rings = 12;
+            var rim = new List<Vector3>();
+            for (int i = 0; i <= 240; i++)
+                rim.Add(Perimeter(perimeter * i / 240, DomeFoot, out Vector3 inward) + inward * 4.13f + Vector3.up * DomeSpring);
+            Glaze(venue, rim);
+        }
+
+        private void Glaze(Transform venue, List<Vector3> rim)
+        {
+            const int rings = 12;
+            int around = rim.Count - 1;
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
-            for (int i = 0; i <= around; i++)
-            {
-                Vector3 foot = Perimeter(perimeter * i / around, DomeFoot, out Vector3 inward) + inward * 4.13f + Vector3.up * DomeSpring;
+            foreach (Vector3 foot in rim)
                 for (int j = 0; j <= rings; j++)
                     vertices.Add(DomeSurface(foot, j * Mathf.PI * .5f / rings));
-            }
             for (int i = 0; i < around; i++)
                 for (int j = 0; j < rings; j++)
                 {
@@ -342,6 +361,171 @@ namespace BurnWindow
             MeshRenderer renderer = glazing.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = new Material(Resources.Load<Shader>("RingwardGlass")) { name = "Dome glazing" };
             renderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        // A billboard face that glows like an in-world screen.
+        private Material BannerScreen(Texture2D banner)
+        {
+            if (screens.TryGetValue(banner, out Material screen))
+                return screen;
+            screen = Material(new Color(.35f, .35f, .35f));
+            screen.mainTexture = banner;
+            screen.SetFloat("_Glossiness", .85f);
+            screen.EnableKeyword("_EMISSION");
+            screen.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            screen.SetTexture("_EmissionMap", banner);
+            screen.SetColor("_EmissionColor", Color.white * 1.35f);
+            return screens[banner] = screen;
+        }
+
+        // A printed banner hung on the wall.
+        private Material BannerPrint(Texture2D banner)
+        {
+            if (prints.TryGetValue(banner, out Material print))
+                return print;
+            print = Material(Color.white);
+            print.mainTexture = banner;
+            print.SetFloat("_Glossiness", .2f);
+            return prints[banner] = print;
+        }
+
+        // The walled dome: a solid wall that follows the circuit's outline, with posts, panels, support beams and banners,
+        // and the glass dome springing from its top.
+        private void BuildWalledShell(Transform venue, Dictionary<string, Material> materials)
+        {
+            const float height = 15f, pitch = 12f, margin = 44f;
+            DomeSpring = height;
+            List<(Vector3 Point, Vector3 Outward)> outline = Outline(margin, pitch);
+            Material panel = Textured("VesperConcrete", new Color(.84f, .80f, .71f), 4f);
+            Material charcoal = materials["MAT_RR_Track_Charcoal"];
+            Material orange = materials["MAT_RR_Track_Orange"];
+            Material glow = Glow(new Color(1f, .6f, .22f), 2.4f);
+            Material rib = Material(new Color(.80f, .76f, .68f));
+            int count = outline.Count;
+            for (int i = 0; i < count; i++)
+            {
+                (Vector3 a, Vector3 outward) = outline[i];
+                Vector3 b = outline[(i + 1) % count].Point;
+                Vector3 span = b - a;
+                float length = span.magnitude;
+                Quaternion along = Quaternion.LookRotation(span / length, Vector3.up);
+                Vector3 middle = (a + b) * .5f;
+                Vector3 inward = -Flat(Vector3.Cross(Vector3.up, span));
+                if (Vector3.Dot(inward, outward) > 0f) inward = -inward;
+
+                // Panel: charcoal plinth, ivory face, orange band, lit top edge.
+                Box(venue, "Wall plinth", middle + Vector3.up * 1.1f, new Vector3(.9f, 2.2f, length + .05f), along, charcoal);
+                Box(venue, "Wall panel", middle + Vector3.up * (2.2f + (height - 2.2f) * .5f),
+                    new Vector3(.6f, height - 2.2f, length + .05f), along, panel);
+                Box(venue, "Wall band", middle + inward * .32f + Vector3.up * 2.6f, new Vector3(.05f, .45f, length), along, orange);
+                Box(venue, "Wall light", middle + inward * .33f + Vector3.up * (height - .6f), new Vector3(.05f, .14f, length), along, glow);
+                // Horizontal support beams on the inner face.
+                foreach (float y in new[] { 6.8f, height - .2f })
+                    Box(venue, "Wall beam", middle + inward * .45f + Vector3.up * y, new Vector3(.4f, .7f, length + .2f), along, charcoal);
+
+                // Post at the panel joint, with a raking buttress on the outside.
+                Box(venue, "Wall post", a + Vector3.up * (height * .5f + .4f), new Vector3(1.3f, height + .8f, 1.3f), along, charcoal);
+                Box(venue, "Wall post cap", a + Vector3.up * (height + .9f), new Vector3(1.6f, .3f, 1.6f), along, orange);
+                if (i % 2 == 0)
+                {
+                    Vector3 top = a + Vector3.up * (height - 1.5f) + outward * .7f, foot = a + outward * 6.5f;
+                    Beam(venue, foot, top, .7f, .9f, charcoal);
+                }
+
+                // Banners on every third panel, facing the track.
+                if (banners.Length > 0 && i % 3 == 1 && length > 9f)
+                {
+                    Texture2D banner = banners[bannerIndex++ % banners.Length];
+                    float wide = Mathf.Min(length - 2f, 9.5f);
+                    GameObject print = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    print.name = "Wall banner";
+                    print.transform.SetParent(venue, false);
+                    print.transform.SetPositionAndRotation(middle + inward * .33f + Vector3.up * 4.9f, Quaternion.LookRotation(-inward, Vector3.up));
+                    print.transform.localScale = new Vector3(wide, wide * banner.height / banner.width, 1f);
+                    print.GetComponent<Renderer>().sharedMaterial = BannerPrint(banner);
+                    Object.Destroy(print.GetComponent<Collider>());
+                }
+
+                // Every fourth post carries a rib up to the ridge.
+                if (i % 4 == 0)
+                {
+                    Vector3 spring = a + Vector3.up * height, previous = spring;
+                    for (int k = 1; k <= 14; k++)
+                    {
+                        Vector3 next = DomeSurface(spring, k * Mathf.PI * .5f / 14);
+                        Beam(venue, previous, next, 1.1f, 1.8f, rib);
+                        previous = next;
+                    }
+                }
+            }
+            Beam(venue, DomeSouth + Vector3.up * (DomeSpring + DomeRise), DomeNorth + Vector3.up * (DomeSpring + DomeRise), 2.4f, 2.4f, charcoal);
+            var rim = new List<Vector3>();
+            for (int i = 0; i <= count; i++)
+                rim.Add(outline[i % count].Point + Vector3.up * height);
+            Glaze(venue, rim);
+        }
+
+        // The circuit's convex outline pushed out by a margin, with rounded corners, sampled every pitch metres.
+        private List<(Vector3, Vector3)> Outline(float margin, float pitch)
+        {
+            var points = new List<Vector2>();
+            for (int i = 0; i < frames.Length; i += 4)
+                points.Add(new Vector2(frames[i].Center.x, frames[i].Center.z));
+            points.Sort((p, q) => p.x != q.x ? p.x.CompareTo(q.x) : p.y.CompareTo(q.y));
+            float Cross(Vector2 o, Vector2 p, Vector2 q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+            var hull = new List<Vector2>();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                int floor = hull.Count;
+                for (int k = 0; k < points.Count; k++)
+                {
+                    Vector2 p = points[pass == 0 ? k : points.Count - 1 - k];
+                    while (hull.Count >= floor + 2 && Cross(hull[^2], hull[^1], p) <= 0f)
+                        hull.RemoveAt(hull.Count - 1);
+                    hull.Add(p);
+                }
+                hull.RemoveAt(hull.Count - 1);
+            }
+            // The hull runs anticlockwise (X east, Z north); its outward normal is to the right of each edge.
+            var dense = new List<(Vector2, Vector2)>();
+            for (int i = 0; i < hull.Count; i++)
+            {
+                Vector2 p = hull[i], q = hull[(i + 1) % hull.Count], r = hull[(i + 2) % hull.Count];
+                Vector2 edge = (q - p).normalized, next = (r - q).normalized;
+                Vector2 normal = new(edge.y, -edge.x), nextNormal = new(next.y, -next.x);
+                float length = Vector2.Distance(p, q);
+                for (float d = 0f; d < length; d += 1f)
+                    dense.Add((p + edge * d + normal * margin, normal));
+                float from = Mathf.Atan2(normal.y, normal.x), to = Mathf.Atan2(nextNormal.y, nextNormal.x);
+                float turn = Mathf.DeltaAngle(from * Mathf.Rad2Deg, to * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+                int steps = Mathf.CeilToInt(Mathf.Abs(turn) * margin);
+                for (int k = 0; k < steps; k++)
+                {
+                    float angle = from + turn * k / steps;
+                    var n = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    dense.Add((q + n * margin, n));
+                }
+            }
+            float total = 0f;
+            for (int i = 0; i < dense.Count; i++)
+                total += Vector2.Distance(dense[i].Item1, dense[(i + 1) % dense.Count].Item1);
+            int panels = Mathf.Max(8, Mathf.RoundToInt(total / pitch));
+            float step = total / panels, walked = 0f, target = 0f;
+            var outline = new List<(Vector3, Vector3)>();
+            for (int i = 0; i < dense.Count && outline.Count < panels; i++)
+            {
+                (Vector2 p, Vector2 n) = dense[i];
+                Vector2 q = dense[(i + 1) % dense.Count].Item1;
+                float segment = Vector2.Distance(p, q);
+                while (target <= walked + segment && outline.Count < panels)
+                {
+                    Vector2 at = Vector2.Lerp(p, q, segment > 0f ? (target - walked) / segment : 0f);
+                    outline.Add((new Vector3(at.x, 0f, at.y), new Vector3(n.x, 0f, n.y)));
+                    target += step;
+                }
+                walked += segment;
+            }
+            return outline;
         }
 
         // A point on the dome: the rib from a footing point, at angle theta (0 at the springing, pi/2 at the ridge).

@@ -16,6 +16,8 @@ namespace BurnWindow
         internal Vector3 Middle { get; private set; }
         // The domed Saturn venue dressed with the Blender trackside kit.
         internal bool Dome { get; private set; }
+        // Domes that rise from a solid wall around the circuit instead of open pylons.
+        internal bool DomeWall { get; private set; }
 
         private static GroundLayout[] layouts;
         private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(false), GrandPrix(), Oval(true) };
@@ -110,6 +112,7 @@ namespace BurnWindow
                 Name = "Kraken Grand Prix",
                 Description = "Long straight, tight hairpins and a technical middle section, under a pressure dome.",
                 Dome = true,
+                DomeWall = true,
                 Closed = true,
                 RoadHalf = 8f,
                 Points = points,
