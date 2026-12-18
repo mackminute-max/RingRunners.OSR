@@ -779,6 +779,34 @@ def build_undertray_details(materials):
         pieces.append(box("SkidPanel", (0, y, .072), (width, .34, .021), metal))
     return pieces
 
+def add_well_liners(body, m):
+    """Back faces are culled in Unity, so looking into a wheel well showed straight through the
+    bodywork. Copy the faces around each wheel with flipped normals in charcoal to line the wells."""
+    mats = body.data.materials
+    if m["Charcoal"].name not in mats:
+        mats.append(m["Charcoal"])
+    charcoal = list(mats).index(m["Charcoal"])
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    hubs = [(y, WHEEL_R) for y in (HALF_BASE, -HALF_BASE)]
+    reach = WHEEL_R + 0.32
+    picked = []
+    for face in bm.faces:
+        c = face.calc_center_median()
+        if not 0.38 < abs(c.x) < 1.2 or c.z < 0.1:
+            continue
+        if any(math.hypot(c.y - y, c.z - z) < reach for y, z in hubs):
+            picked.append(face)
+    copied = bmesh.ops.duplicate(bm, geom=picked)["geom"]
+    faces = [f for f in copied if isinstance(f, bmesh.types.BMFace)]
+    bmesh.ops.reverse_faces(bm, faces=faces)
+    for face in faces:
+        face.material_index = charcoal
+    bm.to_mesh(body.data)
+    bm.free()
+    return len(faces)
+
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
@@ -803,6 +831,7 @@ def build():
     ]
     tray = loft("Undertray", floor_sections, m["Charcoal"])
     body = join("Body", [skin, tray, *build_undertray_details(m)])
+    add_well_liners(body, m)
     wheels = [
         build_wheel(m, "Wheel_" + axle + side, x, y)
         for axle, y in (("F", HALF_BASE), ("R", -HALF_BASE))
