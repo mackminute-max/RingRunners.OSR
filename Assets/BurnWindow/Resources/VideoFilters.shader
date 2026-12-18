@@ -89,7 +89,7 @@ Shader "Hidden/BurnWindow/VideoFilters"
             if (middle > 0 && abs(a.a) > 0 && abs(b.a) > 0)
                 edge = max(edge, smoothstep(0.35, 0.6, 1 - dot(a.rgb, b.rgb)) * step(1.0 / 160.0, middle));
             // Fade out in the far distance so it does not turn solid black.
-            edge *= smoothstep(1.0 / 900.0, 1.0 / 350.0, near);
+            edge *= vehicle ? smoothstep(1.0 / 900.0, 1.0 / 350.0, near) : smoothstep(1.0 / 260.0, 1.0 / 45.0, near);
         }
         return edge;
     }
