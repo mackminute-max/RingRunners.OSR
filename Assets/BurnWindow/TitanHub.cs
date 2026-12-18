@@ -390,7 +390,7 @@ namespace BurnWindow
             Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
-            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade), !GroundMotorcycle);
+            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade));
             Add("Proving ground", () => RaceLaunch.Load(TrialCourses.ProvingGround, RaceMode.TimeTrial), !GroundMotorcycle);
             Add($"Handling   /   {GroundHandlingProfile.PresetName(DevPanel.Settings.GroundPreset)}",
                 DevPanel.CycleGroundPreset, !GroundMotorcycle);
@@ -408,7 +408,7 @@ namespace BurnWindow
             GroundLayout layout = GroundLayout.Get(GroundCourseIndex);
             Title(new Rect(x, y, 472, 27), layout.Name, 23, RetroConsole.Amber);
             string format = layout.Closed ? $"{GroundLaps} LAPS" : "POINT TO POINT";
-            Line(x, y + 38, $"{(GroundMotorcycle ? "SOLO" : "SOLO OR ARCADE")}  /  {format}", 17);
+            Line(x, y + 38, $"SOLO OR ARCADE  /  {format}", 17);
             Line(x, y + 69, EventLocation(race));
             Line(x, y + 102, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
                 GroundCourse.Car + "  /  STOCK RWD");

@@ -7,7 +7,7 @@ namespace BurnWindow
     // It drives through the same stick, trigger and R1 inputs a player has.
     internal sealed class GroundArcadeVerification
     {
-        private enum Kind { Turn, Slalom, Drift, Lap }
+        private enum Kind { Turn, Slalom, Drift, Lap, Race }
 
         // Speed is in m/s. Size is the slalom cone spacing in metres, the drift direction, or the course driven.
         private static readonly (string Name, Kind Test, float Speed, float Size)[] Tests =
@@ -25,8 +25,26 @@ namespace BurnWindow
             ("Oval, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 1f),
             ("Oval, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 1f),
             ("Grand Prix, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 2f),
-            ("Grand Prix, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 2f)
+            ("Grand Prix, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 2f),
+            // Four rivals together. Speed is the difficulty, plus 10 for motorcycles and 100 in Titan-tuned gravity.
+            ("Rival race, Copper Ridge, easy", Kind.Race, 0f, 0f),
+            ("Rival race, Copper Ridge, normal", Kind.Race, 1f, 0f),
+            ("Rival race, Copper Ridge, hard", Kind.Race, 2f, 0f),
+            ("Rival race, oval, normal", Kind.Race, 1f, 1f),
+            ("Rival race, Grand Prix, hard", Kind.Race, 2f, 2f),
+            ("Rival race, Copper Ridge, Titan-tuned gravity", Kind.Race, 101f, 0f),
+            ("Rival race, motorcycles, Copper Ridge", Kind.Race, 11f, 0f),
+            ("Rival race, motorcycles, oval, hard", Kind.Race, 12f, 1f),
+            ("Rival race, motorcycles, Grand Prix", Kind.Race, 11f, 2f)
         };
+
+        // Fastest last, so the field has to overtake.
+        private static readonly int[] Field = { 3, 7, 2, 1 };
+        private GroundRival[] field;
+        private TimedGates[] clocks;
+        private RaceMotion[] motions;
+        private readonly RivalTraffic[] traffic = new RivalTraffic[4];
+        private float gravityBefore;
 
         private const int Cones = 8;
         private const float SlalomOffset = 2f;
@@ -62,6 +80,11 @@ namespace BurnWindow
             if (current.Test == Kind.Lap)
             {
                 StepLap(current.Speed, (int)current.Size, dt);
+                return;
+            }
+            if (current.Test == Kind.Race)
+            {
+                StepRace((int)current.Speed, (int)current.Size, dt);
                 return;
             }
             if (car == null)
@@ -210,6 +233,90 @@ namespace BurnWindow
                 return;
             }
             car.Step(GroundTimeTrial.Guide(course, car, station, false, pace, 0f, pace / GroundRival.LeadArcadePace), dt);
+        }
+
+        private void StepRace(int setup, int layout, float dt)
+        {
+            if (field == null)
+            {
+                gravityBefore = Physics.gravity.y;
+                if (setup >= 100)
+                    Physics.gravity = Vector3.down * 5f;
+                bool riding = setup % 100 >= 10;
+                var difficulty = (ArcadeDifficulty)(setup % 10);
+                pad.gameObject.SetActive(false);
+                lapRoot = new GameObject("Arcade test race");
+                lapRoot.transform.SetParent(pad.parent, false);
+                course = new GroundCourse(lapRoot.transform, layout);
+                field = new GroundRival[Field.Length];
+                clocks = new TimedGates[Field.Length];
+                motions = new RaceMotion[Field.Length];
+                for (int i = 0; i < Field.Length; i++)
+                {
+                    clocks[i] = new TimedGates(course.Gates, course.Closed ? (riding && layout == 2 ? 1 : 2) : 1, allowLapSkip: false,
+                        missRadius: course.MissRadius);
+                    field[i] = new GroundRival(lapRoot.transform, course, Field[i], difficulty,
+                        GroundHandlingProfile.Planted(), riding, stockTuning);
+                    float lane = GroundTimeTrial.GridLane;
+                    Vector3 slot = new(i % 2 == 1 ? -2f * lane : 0f, 0f, -8f * (i / 2) - 2f * (i % 2));
+                    field[i].Reset(course.Gates[0].Orientation * (slot + Vector3.right * -lane));
+                    clocks[i].StartClock();
+                    motions[i] = new RaceMotion(field[i].Body.position, field[i].Body.position);
+                }
+                elapsed = 0f;
+                return;
+            }
+
+            elapsed += dt;
+            for (int i = 0; i < field.Length; i++)
+                traffic[i] = new RivalTraffic(Field[i], motions[i], !clocks[i].Finished, dt, clocks[i].Next);
+            bool done = true;
+            for (int i = 0; i < field.Length; i++)
+            {
+                if (clocks[i].Finished)
+                {
+                    field[i].Hold(dt);
+                    continue;
+                }
+                motions[i] = field[i].Fly(clocks[i], traffic, elapsed, dt);
+                if (motions[i].GateContact)
+                {
+                    clocks[i].AddCollision();
+                    field[i].OnIncident(RivalIncident.CraftContact, elapsed);
+                }
+                clocks[i].Step(motions[i].Rejoining ? motions[i].To : motions[i].From, motions[i].To, dt);
+                done &= clocks[i].Finished;
+            }
+            if (!done && elapsed < 260f)
+                return;
+
+            var lines = new System.Text.StringBuilder();
+            int finished = 0, rejoins = 0, hits = 0, passes = 0, missed = 0;
+            for (int i = 0; i < field.Length; i++)
+            {
+                finished += clocks[i].Finished ? 1 : 0;
+                rejoins += field[i].Rejoins;
+                hits += clocks[i].Collisions;
+                passes += field[i].Passes;
+                missed += clocks[i].MissedGates;
+                lines.Append(FormattableString.Invariant(
+                    $" {ArcadeRace.Names[Field[i]]} {clocks[i].Elapsed:F1}s/{clocks[i].Collisions}h/{field[i].Rejoins}r/{field[i].Passes}p"));
+            }
+            // A motorcycle rider may make one mistake a race; cars may not miss a gate at all.
+            bool passed = finished == field.Length && rejoins <= 3 && hits <= 8 && missed <= ((int)Tests[test].Speed % 100 >= 10 ? 1 : 0);
+            string line = $"GROUND ARCADE: {Tests[test].Name}, finished {finished}, hits {hits}, rejoins {rejoins}, passes {passes}, missed {missed}:{lines}, {(passed ? "PASS" : "FAIL")}";
+            if (passed)
+                Debug.Log(line);
+            else
+            {
+                failures++;
+                Debug.LogError(line);
+            }
+            Physics.gravity = Vector3.up * gravityBefore;
+            lapRoot.SetActive(false);
+            UnityEngine.Object.Destroy(lapRoot);
+            field = null;
+            test++;
         }
 
         private void LapContact(Collision collision)
