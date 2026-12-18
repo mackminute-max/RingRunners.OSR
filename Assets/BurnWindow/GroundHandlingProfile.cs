@@ -44,6 +44,10 @@ namespace BurnWindow
         public float SteeringLockFadeStartSpeed = 8f;
         public float SteeringLockFadeEndSpeed = 55f;
         public float SteeringInputExponent = 1.25f;
+        public float LiftOffYawGain;
+        public float LiftOffYawSlipDegrees = 3f;
+        public float LiftOffYawMaxTorque = 750f;
+        public float LiftOffYawFadeThrottle = .35f;
         public float LowSpeedSteeringRate = 138f;
         public float HighSpeedSteeringRate = 68f;
         public float SteeringRateFadeStartSpeed = 8f;
@@ -76,6 +80,8 @@ namespace BurnWindow
         public float RearBrakeTorque = 920f;
         public float HandbrakeTorque = 3000f;
         public float ContactBrakeTorqueMultiplier = .55f;
+        // A value of 1 gives linear pedal travel; higher values soften the initial torque.
+        public float BrakeInputExponent = 1f;
         public float LinearDrag = 20f;
         public float QuadraticDrag = .355f;
         public float Downforce = .85f;
@@ -97,6 +103,7 @@ namespace BurnWindow
         public float ReverseEngageSpeed = 1.2f;
         public float ForwardReengageSpeed = .8f;
         public float DriveTorquePerWheelMultiplier = .44f;
+        public float ThrottleInputExponent = 1f;
 
         // Engine and torque curve
         public float IdleRpm = 1000f;
@@ -121,8 +128,12 @@ namespace BurnWindow
 
         public static GroundHandlingProfile Club() => new();
 
+        internal const int CurrentPreset = 0;
+        internal const int DefaultPreset = 1;
+        internal static int PresetCount => Presets.Length;
+
         public static GroundHandlingProfile Current() => Club();
-        public static GroundHandlingProfile Planted() => CreatePreset(1);
+        public static GroundHandlingProfile Planted() => CreatePreset(DefaultPreset);
         public static GroundHandlingProfile Lively() => CreatePreset(2);
         internal GroundHandlingProfile Copy() => (GroundHandlingProfile)MemberwiseClone();
 
@@ -149,7 +160,8 @@ namespace BurnWindow
                 nameof(SteeringLockFadeStartSpeed), nameof(SteeringLockFadeEndSpeed),
                 nameof(SteeringInputExponent), nameof(LowSpeedSteeringRate), nameof(HighSpeedSteeringRate),
                 nameof(SteeringRateFadeStartSpeed), nameof(SteeringRateFadeEndSpeed),
-                nameof(MinAckermannAngle),
+                nameof(MinAckermannAngle), nameof(LiftOffYawGain), nameof(LiftOffYawSlipDegrees),
+                nameof(LiftOffYawMaxTorque), nameof(LiftOffYawFadeThrottle),
             }),
             ("Tires", new[]
             {
@@ -165,7 +177,7 @@ namespace BurnWindow
             ("Brakes", new[]
             {
                 nameof(FrontBrakeTorque), nameof(RearBrakeTorque), nameof(HandbrakeTorque),
-                nameof(ContactBrakeTorqueMultiplier),
+                nameof(ContactBrakeTorqueMultiplier), nameof(BrakeInputExponent),
             }),
             ("Aero", new[]
             {
@@ -177,7 +189,7 @@ namespace BurnWindow
                 nameof(FourthGearRatio), nameof(FifthGearRatio), nameof(SixthGearRatio),
                 nameof(ReverseGearRatio), nameof(FinalDrive), nameof(ShiftTime), nameof(ShiftTorqueMultiplier),
                 nameof(UpshiftRpm), nameof(DownshiftRpm), nameof(ReverseEngageSpeed),
-                nameof(ForwardReengageSpeed), nameof(DriveTorquePerWheelMultiplier), nameof(IdleRpm),
+                nameof(ForwardReengageSpeed), nameof(DriveTorquePerWheelMultiplier), nameof(ThrottleInputExponent), nameof(IdleRpm),
                 nameof(UncoupledBaseRpm), nameof(UncoupledThrottleRpm), nameof(MaxEngineRpm),
                 nameof(LowRpmTorque), nameof(PeakTorque), nameof(TorqueRiseStartRpm), nameof(TorqueRiseEndRpm),
                 nameof(TorqueFalloffStartRpm), nameof(TorqueFalloffEndRpm), nameof(HighRpmTorqueMultiplier),
@@ -188,15 +200,16 @@ namespace BurnWindow
             }),
         };
 
-        private static readonly (string Name, float Grip, float SlipGain, float AntiRoll, float CenterOfMass,
-            float RollCenter, float RearAero, float Falloff)[] Presets =
+        private static readonly (string Name, float Grip, float FrontSlipGain, float RearSlipGain,
+            float FrontAntiRoll, float RearAntiRoll, float CenterOfMass, float RollCenter,
+            float RearAero, float Falloff, float ThrottleCurve, float BrakeCurve, float YawGain)[] Presets =
         {
-            ("Current", 1f, 1f, 1f, 1f, 1f, 0f, 0f),
-            ("Planted", 1.09f, .95f, 1.10f, 1f, 1f, .10f, 0f),
-            ("Lively", .95f, 1.08f, .89f, 1.10f, .93f, 0f, .12f)
+            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f),
+            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, 0f, 1.15f, 1.25f, 210f),
+            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f)
         };
 
-        internal static int PresetIndex(int index) => index >= 0 && index < Presets.Length ? index : 0;
+        internal static int PresetIndex(int index) => index >= 0 && index < PresetCount ? index : DefaultPreset;
         internal static int NextPreset(int index) => (PresetIndex(index) + 1) % Presets.Length;
         internal static string PresetName(int index) => Presets[PresetIndex(index)].Name;
 
@@ -204,7 +217,7 @@ namespace BurnWindow
         {
             index = PresetIndex(index);
             var profile = stock ?? Club();
-            if (index == 0)
+            if (index == CurrentPreset)
                 return profile;
 
             var preset = Presets[index];
@@ -212,14 +225,17 @@ namespace BurnWindow
             profile.GripLoadSensitivity *= preset.Grip;
             profile.MinLoadGripMultiplier *= preset.Grip;
             profile.MaxLoadGripMultiplier *= preset.Grip;
-            profile.FrontLateralSlipGain *= preset.SlipGain;
-            profile.RearLateralSlipGain *= preset.SlipGain;
-            profile.FrontAntiRollRate *= preset.AntiRoll;
-            profile.RearAntiRollRate *= preset.AntiRoll;
+            profile.FrontLateralSlipGain *= preset.FrontSlipGain;
+            profile.RearLateralSlipGain *= preset.RearSlipGain;
+            profile.FrontAntiRollRate *= preset.FrontAntiRoll;
+            profile.RearAntiRollRate *= preset.RearAntiRoll;
             profile.CenterOfMassY *= preset.CenterOfMass;
             profile.RollCenterHeight *= preset.RollCenter;
             profile.RearDownforce = profile.Downforce * preset.RearAero;
             profile.LateralSlipFalloff = preset.Falloff;
+            profile.ThrottleInputExponent = preset.ThrottleCurve;
+            profile.BrakeInputExponent = preset.BrakeCurve;
+            profile.LiftOffYawGain = preset.YawGain;
             return profile;
         }
     }

@@ -963,7 +963,7 @@ namespace BurnWindow
                 Settings.AdaptiveTriggers ? "DualSense trigger resistance    ON" : "DualSense trigger resistance    OFF", row == 3))
                 ToggleOption(3);
             if (RetroConsole.Button(new Rect(x + 25, y + 345, 400, 34),
-                Settings.FlightRumble ? "Flight rumble    ON" : "Flight rumble    OFF", row == 4))
+                Settings.FlightRumble ? "Controller rumble    ON" : "Controller rumble    OFF", row == 4))
                 ToggleOption(4);
             if (RetroConsole.Button(new Rect(x + 25, y + 386, 400, 34), "DualSense feedback tuning", row == FeedbackRow))
                 OpenFeedback();

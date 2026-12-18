@@ -51,6 +51,8 @@ namespace BurnWindow
             }
         }
 
+        private void OnDisable() => groundSession?.UpdateHaptics(false);
+
         private void OnDestroy()
         {
             groundSession?.End();
@@ -98,6 +100,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
+            groundSession.UpdateHaptics(!Smoke);
             vehicle.DrawWheels(wheels);
             city.UpdateLamps(vehicle.Body.position);
             Camera camera = city.Camera;

@@ -64,7 +64,8 @@ namespace BurnWindow
                 rivals = new GroundRival[ids.Length];
                 Vehicle stock = VehicleCatalog.Stock(Discipline.Ground);
                 for (int i = 0; i < rivals.Length; i++)
-                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty, stock.CreateGroundHandlingProfile());
+                    rivals[i] = new GroundRival(transform, course, ids[i], difficulty,
+                        groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()));
                 arcade = new ArcadeRace(timing, rivals, difficulty, rivalIds: ids,
                     gridOffset: GridOffset, simulateContacts: false);
                 if (seasonEvent == null)
@@ -112,7 +113,8 @@ namespace BurnWindow
 
         internal static (IGroundVehicle Vehicle, Transform Shell, Transform[] Wheels) CreateVehicle(
             Transform parent, IGroundSurface surface, bool useBike, System.Action<Collision> contact,
-            Color? paint = null, GroundHandlingProfile profile = null, GroundSession playerSession = null)
+            Color? paint = null, GroundHandlingProfile profile = null, GroundSession playerSession = null,
+            GroundTuning tuningOverride = null)
         {
             var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
             body.transform.SetParent(parent, false);
@@ -133,10 +135,12 @@ namespace BurnWindow
 
             profile = playerSession?.PlayerProfile(profile) ?? profile ?? GroundHandlingProfile.Club();
             (Transform model, Transform[] carWheels) = CreateBody(body.transform, paint, profile.WheelRadius);
-            var car = new GroundDriving(body, surface, profile, carWheels);
+            var car = new GroundDriving(body, surface, profile, carWheels, tuningOverride);
             playerSession?.Register(car);
             return (car, model, carWheels);
         }
+
+        private void OnDisable() => groundSession?.UpdateHaptics(false);
 
         private void OnDestroy()
         {
@@ -221,7 +225,7 @@ namespace BurnWindow
             }
 
             input = ReadControls(Riding);
-            if (!launched && (confirm || input.Throttle > .06f))
+            if (!launched && (confirm || input.Throttle > 0f))
                 Launch();
         }
 
@@ -517,6 +521,7 @@ namespace BurnWindow
             if (handlingCheck != null)
                 return;
 
+            groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));
             vehicle.DrawWheels(wheels);
             arcade?.Render();
             ghost?.Draw(Mathf.Clamp(Time.time - Time.fixedTime, 0f, Time.fixedDeltaTime));

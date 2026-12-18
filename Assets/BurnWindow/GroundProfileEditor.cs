@@ -39,9 +39,17 @@ namespace BurnWindow
                 (Min, Max, Step) = name switch
                 {
                     nameof(GroundHandlingProfile.CenterOfMassX) or nameof(GroundHandlingProfile.CenterOfMassZ) => (-.25f, .25f, .01f),
+                    nameof(GroundHandlingProfile.CenterOfMassY) => (-.30f, 1.08f, .02f),
+                    nameof(GroundHandlingProfile.LiftOffYawGain) => (0f, 600f, 15f),
                     nameof(GroundHandlingProfile.RearDownforce) => (0f, .40f, .01f),
                     nameof(GroundHandlingProfile.LateralSlipFalloff) => (0f, .35f, .01f),
                     nameof(GroundHandlingProfile.MinContactNormalDot) or nameof(GroundHandlingProfile.MaxAntiRollLoadFraction) => (0f, 1f, .025f),
+                    nameof(GroundHandlingProfile.SpringRate) or nameof(GroundHandlingProfile.Downforce) or
+                    nameof(GroundHandlingProfile.FullRollSupportLoad) or nameof(GroundHandlingProfile.ReferenceTireLoad)
+                        => (value * .10f, value * 3f, magnitude * .025f),
+                    nameof(GroundHandlingProfile.GripAtReferenceLoad) or nameof(GroundHandlingProfile.GripLoadSensitivity) or
+                    nameof(GroundHandlingProfile.MinLoadGripMultiplier) or nameof(GroundHandlingProfile.MaxLoadGripMultiplier) or
+                    nameof(GroundHandlingProfile.LateralForceScale) => (value * .25f, value * 10f, magnitude * .05f),
                     _ when value < 0f => (value * 3f, value * .25f, magnitude * .05f),
                     _ => (value * .25f, value * 3f, magnitude * .05f)
                 };
@@ -237,8 +245,9 @@ namespace BurnWindow
             string selected = saved[selectedFile];
             try
             {
-                var preset = JsonUtility.FromJson<PresetFile>(File.ReadAllText(PresetPath(selected)));
-                if (preset == null || preset.version != 1 || preset.profile == null || !RangesAreOrdered(preset.profile) ||
+                var preset = new PresetFile { profile = GroundHandlingProfile.Club() };
+                JsonUtility.FromJsonOverwrite(File.ReadAllText(PresetPath(selected)), preset);
+                if (preset.version != 1 || preset.profile == null || !RangesAreOrdered(preset.profile) ||
                     Groups.Any(category => category.Fields.Any(field => !field.IsInRange(preset.profile))))
                 {
                     status = "Invalid preset or unsupported values";
