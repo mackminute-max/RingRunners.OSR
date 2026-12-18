@@ -72,12 +72,11 @@ namespace BurnWindow
         internal GroundStabilityAssist StabilityAssist { get; set; } = GroundStabilityAssist.Low;
         internal bool SampleHaptics { get; set; }
         internal float BrakeLimit { get; private set; }
-        internal float PowerSlip { get; private set; }
         internal float RoadVibration { get; private set; }
-        internal float AccelerationVibration { get; private set; }
         internal float BrakingVibration { get; private set; }
         internal bool Reversing => reverse;
         internal bool Drifting => driftDirection != 0f;
+        internal bool Arcade => profile.Arcade;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null)
@@ -128,7 +127,7 @@ namespace BurnWindow
             reverse = false;
             EngineRpm = profile.IdleRpm;
             Contacts = 0;
-            BrakeLimit = PowerSlip = RoadVibration = AccelerationVibration = BrakingVibration = 0f;
+            BrakeLimit = RoadVibration = BrakingVibration = 0f;
             Telemetry?.Reset(Body.linearVelocity);
             foreach (Wheel wheel in wheels)
             {
@@ -166,7 +165,7 @@ namespace BurnWindow
             int previousContacts = Contacts;
             Contacts = 0;
             RearSlip = 0f;
-            BrakeLimit = PowerSlip = RoadVibration = 0f;
+            BrakeLimit = RoadVibration = 0f;
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
@@ -180,7 +179,7 @@ namespace BurnWindow
             if (SampleHaptics)
                 SampleDrivingFeedback(input, signedSpeed, previousContacts, dt);
             else
-                airTime = jumpFeedback = AccelerationVibration = BrakingVibration = 0f;
+                airTime = jumpFeedback = BrakingVibration = 0f;
 
             float frontTransfer = AntiRoll(wheels[0], wheels[1], profile.FrontAntiRollRate);
             float rearTransfer = AntiRoll(wheels[2], wheels[3], profile.RearAntiRollRate);
@@ -675,7 +674,7 @@ namespace BurnWindow
                     wheel.Omega = Mathf.MoveTowards(wheel.Omega, 0f,
                         brake * dt * profile.ContactBrakeTorqueMultiplier / profile.WheelInertia);
                 if (SampleHaptics && Mathf.Abs(longitudinal) > 3f)
-                    SampleTireFeedback(wheel, longitudinal, drive, brake, utilization);
+                    SampleTireFeedback(wheel, longitudinal, brake, utilization);
                 float rolling = Mathf.Clamp(longitudinal * profile.RollingResistance,
                     -load * profile.MaxRollingResistanceLoadFraction, load * profile.MaxRollingResistanceLoadFraction);
                 Body.AddForceAtPosition(wheel.Normal * load + heading * (longitudinalForce - rolling), wheel.Point);
@@ -692,22 +691,18 @@ namespace BurnWindow
             wheel.Angle = Mathf.Repeat(wheel.Angle + wheel.Omega * dt * Mathf.Rad2Deg, 360f);
         }
 
-        private void SampleTireFeedback(Wheel wheel, float longitudinal, float drive, float brake, float utilization)
+        private void SampleTireFeedback(Wheel wheel, float longitudinal, float brake, float utilization)
         {
             float slip = (wheel.Omega * profile.WheelRadius - longitudinal) / longitudinal;
             float gripLimit = Mathf.InverseLerp(.9f, 1.15f, utilization);
             if (brake > 0f)
                 BrakeLimit = Mathf.Max(BrakeLimit, Mathf.Max(gripLimit, Mathf.InverseLerp(.22f, .7f, -slip)));
-            if (drive * longitudinal > 0f)
-                PowerSlip = Mathf.Max(PowerSlip, Mathf.InverseLerp(.06f, .25f, slip));
         }
 
         private void SampleDrivingFeedback(GroundInput input, float signedSpeed, int previousContacts, float dt)
         {
             float longitudinalG = Telemetry?.LongitudinalG ?? 0f;
-            float driveG = reverse ? -longitudinalG : longitudinalG;
             float stoppingG = signedSpeed < 0f ? longitudinalG : -longitudinalG;
-            AccelerationVibration = input.Throttle > 0f && Contacts >= 2 ? Mathf.InverseLerp(.08f, .65f, driveG) : 0f;
             BrakingVibration = (input.Brake > 0f || input.Handbrake) && Contacts >= 2 ?
                 Mathf.InverseLerp(.10f, 1.05f, stoppingG) : 0f;
 
