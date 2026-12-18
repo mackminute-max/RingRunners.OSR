@@ -14,6 +14,13 @@ namespace BurnWindow
         private static int orbitalTrial = -1;
         private static int hoverTrack;
         internal static bool GroundMotorcycle { get; private set; }
+        internal static int GroundCourseIndex { get; private set; }
+        internal static int GroundLaps { get; private set; } = 3;
+        private static readonly int[] GroundLapChoices = { 2, 3, 5, 10 };
+
+        private static void CycleGroundCourse() => GroundCourseIndex = (GroundCourseIndex + 1) % GroundLayout.Count;
+        private static void CycleGroundLaps() =>
+            GroundLaps = GroundLapChoices[(Array.IndexOf(GroundLapChoices, GroundLaps) + 1) % GroundLapChoices.Length];
         private static bool titanModified;
         private static bool orbitalModified;
         private static bool wing = true;
@@ -84,6 +91,8 @@ namespace BurnWindow
             orbitalTrial = -1;
             hoverTrack = 0;
             GroundMotorcycle = false;
+            GroundCourseIndex = GroundCourse.CopperRidgeIndex;
+            GroundLaps = 3;
             titanModified = orbitalModified = false;
             wing = controller = tug = verniers = true;
         }
@@ -377,6 +386,7 @@ namespace BurnWindow
 
         private void BuildGroundActions()
         {
+            GroundLayout layout = GroundLayout.Get(GroundCourseIndex);
             Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
@@ -386,19 +396,23 @@ namespace BurnWindow
                 DevPanel.CycleGroundPreset, !GroundMotorcycle);
             Add($"Gravity   /   {GroundSession.GravityName(DevPanel.Settings.GroundGravity)}", DevPanel.CycleGroundGravity);
             Add($"Stability assist   /   {DevPanel.Settings.GroundAssist}", DevPanel.CycleGroundAssist, !GroundMotorcycle);
-            string record = GroundMotorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
+            Add($"Course   /   {layout.Name}", CycleGroundCourse);
+            Add(layout.Closed ? $"Laps   /   {GroundLaps}" : "Laps   /   point to point", CycleGroundLaps, layout.Closed);
+            string record = layout.RecordId(GroundMotorcycle, layout.Closed ? GroundLaps : 1);
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
 
         private void DrawGroundEvent(float x, float y)
         {
             RaceEvent race = courses[0];
-            Title(new Rect(x, y, 472, 27), race.Name, 23, RetroConsole.Amber);
-            Line(x, y + 38, GroundMotorcycle ? "SOLO  /  POINT TO POINT" : "SOLO OR ARCADE  /  POINT TO POINT", 17);
+            GroundLayout layout = GroundLayout.Get(GroundCourseIndex);
+            Title(new Rect(x, y, 472, 27), layout.Name, 23, RetroConsole.Amber);
+            string format = layout.Closed ? $"{GroundLaps} LAPS" : "POINT TO POINT";
+            Line(x, y + 38, $"{(GroundMotorcycle ? "SOLO" : "SOLO OR ARCADE")}  /  {format}", 17);
             Line(x, y + 69, EventLocation(race));
             Line(x, y + 102, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
                 GroundCourse.Car + "  /  STOCK RWD");
-            Line(x, y + 135, "Uphill sweepers, a blind crest and downhill braking.");
+            Line(x, y + 135, layout.Description);
             Line(x, y + 170, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
             Title(new Rect(x, y + 209, 472, 27), VesperCity.Name, 20, RetroConsole.Amber);
             Line(x, y + 245, "FREE ROAM  /  TITAN DOME CITY");
@@ -915,9 +929,9 @@ namespace BurnWindow
         {
             RetroConsole.Panel(new Rect(x, y + 127, 482, 372), strong: true);
             RetroConsole.Panel(new Rect(x + 498, y + 127, 512, 372), strong: true);
-            float actionStep = actions.Count > 8 ? 38 : 40;
+            float actionStep = actions.Count > 9 ? 32 : actions.Count > 8 ? 38 : 40;
             for (int i = 0; i < actions.Count; i++)
-                if (DrawAction(i, new Rect(x + 16, y + 145 + i * actionStep, 450, 32)))
+                if (DrawAction(i, new Rect(x + 16, y + 145 + i * actionStep, 450, actions.Count > 9 ? 29 : 32)))
                     return true;
 
             if (careerSection == CareerSection.Competitor)

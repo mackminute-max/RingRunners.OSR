@@ -9,7 +9,7 @@ namespace BurnWindow
     {
         private enum Kind { Turn, Slalom, Drift, Lap }
 
-        // Speed is in m/s. Size is the slalom cone spacing in metres, or the drift direction.
+        // Speed is in m/s. Size is the slalom cone spacing in metres, the drift direction, or the course driven.
         private static readonly (string Name, Kind Test, float Speed, float Size)[] Tests =
         {
             ("Full stick at 8 m/s", Kind.Turn, 8f, 0f),
@@ -21,7 +21,11 @@ namespace BurnWindow
             ("Drift left from 40 m/s", Kind.Drift, 40f, -1f),
             ("Copper Ridge, slowest easy rival", Kind.Lap, 63f * .87f, 0f),
             ("Copper Ridge, lead rival", Kind.Lap, GroundRival.LeadArcadePace, 0f),
-            ("Copper Ridge, lead hard rival", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 0f)
+            ("Copper Ridge, lead hard rival", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 0f),
+            ("Oval, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 1f),
+            ("Oval, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 1f),
+            ("Grand Prix, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 2f),
+            ("Grand Prix, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 2f)
         };
 
         private const int Cones = 8;
@@ -57,7 +61,7 @@ namespace BurnWindow
             var current = Tests[test];
             if (current.Test == Kind.Lap)
             {
-                StepLap(current.Speed, dt);
+                StepLap(current.Speed, (int)current.Size, dt);
                 return;
             }
             if (car == null)
@@ -167,15 +171,16 @@ namespace BurnWindow
         }
 
         // The route the rivals drive, at their speed: every gate, no hard hits, without leaving the course.
-        private void StepLap(float pace, float dt)
+        private void StepLap(float pace, int layout, float dt)
         {
             if (car == null)
             {
                 pad.gameObject.SetActive(false);
                 lapRoot = new GameObject("Arcade test Copper Ridge");
                 lapRoot.transform.SetParent(pad.parent, false);
-                course = new GroundCourse(lapRoot.transform);
-                timing = new TimedGates(course.Gates, allowLapSkip: false);
+                course = new GroundCourse(lapRoot.transform, layout);
+                timing = new TimedGates(course.Gates, course.Closed ? 2 : 1, allowLapSkip: false,
+                    missRadius: course.MissRadius);
                 car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
                     profile: GroundHandlingProfile.Planted(), tuningOverride: stockTuning).Vehicle;
                 station = 8f;
@@ -195,8 +200,8 @@ namespace BurnWindow
             float offset = Mathf.Abs(Vector3.Dot(position - frame.Center, frame.Right));
             speedSum = Mathf.Max(speedSum, car.Speed);
             elapsed += dt;
-            bool lost = offset > 12f || position.y < frame.Center.y - 3f;
-            if (timing.Finished || lost || timing.MissedGates > 0 || elapsed > 120f)
+            bool lost = offset > course.RoadHalf + 6.2f || position.y < frame.Center.y - 3f;
+            if (timing.Finished || lost || timing.MissedGates > 0 || elapsed > 200f)
             {
                 Report(timing.Finished && !lost && timing.MissedGates == 0 && timing.Collisions == 0, FormattableString.Invariant(
                     $"time {timing.Elapsed:F2} s, top {speedSum:F1} m/s, gate {timing.Next}, missed {timing.MissedGates}, hits {timing.Collisions}, off course {lost}"));

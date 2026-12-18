@@ -55,16 +55,21 @@ namespace BurnWindow
             station = course.StationNear(position, station);
             GroundCourse.Frame frame = course.Sample(station);
             float offset = Mathf.Abs(Vector3.Dot(position - frame.Center, frame.Right));
-            bool offTrack = offset > 12f || position.y < frame.Center.y - 3f ||
-                (offset > GroundCourse.RoadHalf && car.Speed < 2f);
+            bool offTrack = offset > course.RoadHalf + 6.2f || position.y < frame.Center.y - 3f ||
+                (offset > course.RoadHalf && car.Speed < 2f);
             offTrackTime = offTrack ? offTrackTime + dt : 0f;
             bool crashed = Vector3.Dot(car.Body.rotation * Vector3.up, Vector3.up) < .26f || offTrackTime > 1.25f;
-            bool missedGate = station > course.GateStations[timing.Next] + 5f && timing.Gates[timing.Next].IsPast(position);
+            int gate = timing.NextPhysicalGate;
+            // How far the car is beyond the pending marker. On a circuit this wraps at the end of the lap.
+            float past = station - course.GateStations[gate];
+            if (course.Closed)
+                past = Mathf.Repeat(past, course.Length);
+            bool missedGate = past > 5f && (!course.Closed || past < 60f) && timing.Gates[timing.Next].IsPast(position);
             if (crashed || missedGate)
             {
-                Reposition(GroundTimeTrial.RejoinStation(course, station, timing.Next), preferredLane);
+                Reposition(GroundTimeTrial.RejoinStation(course, station, gate), preferredLane);
                 car.Step(new GroundInput { Brake = 1f }, dt);
-                return new RaceMotion(before, before, crashed: crashed, routeProgress: station, rejoining: true);
+                return new RaceMotion(before, before, crashed: crashed, routeProgress: course.LegProgress(station, gate), rejoining: true);
             }
 
             float targetSpeed = pace;
@@ -86,7 +91,8 @@ namespace BurnWindow
             car.Step(GroundTimeTrial.Guide(course, car, station, false, targetSpeed, lane,
                 // Slower rivals and easier settings also brake earlier and corner slower.
                 pace / LeadArcadePace), dt);
-            var motion = new RaceMotion(before, position, gateContact: contact, routeProgress: station);
+            var motion = new RaceMotion(before, position, gateContact: contact,
+                routeProgress: course.LegProgress(station, timing.NextPhysicalGate));
             before = position;
             contact = false;
             return motion;

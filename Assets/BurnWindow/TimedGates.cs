@@ -88,6 +88,8 @@ namespace BurnWindow
         internal string LastPenalty { get; private set; }
 
         internal bool AllowLapSkip { get; }
+        // Circuits double back across a marker's line far from the marker, which is not a miss.
+        internal float MissRadius { get; }
         internal RaceGate?[] AlternateGates { get; }
 
         private readonly int[] sectorEnds = new int[3];
@@ -98,8 +100,10 @@ namespace BurnWindow
         internal string Status => Finished ? "FINISHED" : Next == 0 ? "START GATE" :
             Next == Gates.Length - 1 ? "FINISH GATE" : $"GATE {Next} / {Gates.Length - 2}";
 
-        internal TimedGates(RaceGate[] gates, int laps = 1, bool allowLapSkip = true, RaceGate?[] alternateGates = null)
+        internal TimedGates(RaceGate[] gates, int laps = 1, bool allowLapSkip = true, RaceGate?[] alternateGates = null,
+            float missRadius = float.PositiveInfinity)
         {
+            MissRadius = missRadius;
             AllowLapSkip = allowLapSkip;
             AlternateGates = alternateGates;
             Layout = gates;
@@ -156,7 +160,7 @@ namespace BurnWindow
 
             if (!legal)
             {
-                if (crossed && !chargedForCurrentGate)
+                if (crossed && !chargedForCurrentGate && (after - Gates[Next].Center).sqrMagnitude < MissRadius * MissRadius)
                 {
                     chargedForCurrentGate = true;
                     ChargeMissedGates(1);

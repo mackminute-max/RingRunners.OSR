@@ -192,7 +192,8 @@ namespace BurnWindow
             traffic = new RivalTraffic[count];
             entries[0] = new Entry(0, playerTiming);
             for (int i = 1; i < entries.Length; i++)
-                entries[i] = new Entry(rivalIds[i - 1], new TimedGates(playerTiming.Layout, playerTiming.LapCount, playerTiming.AllowLapSkip, playerTiming.AlternateGates));
+                entries[i] = new Entry(rivalIds[i - 1], new TimedGates(playerTiming.Layout, playerTiming.LapCount, playerTiming.AllowLapSkip, playerTiming.AlternateGates,
+                    playerTiming.MissRadius));
         }
 
         internal void Reset(bool arm, Vector3 playerPosition)
