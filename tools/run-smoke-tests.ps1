@@ -30,7 +30,7 @@ $Flags = @(
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
     "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
-    "-ground-handling-smoke", "-proving-ground-smoke",
+    "-ground-handling-smoke", "-ground-slide-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke"
 )
@@ -49,8 +49,10 @@ $results = @()
 foreach ($flag in $Flags) {
     $log = Join-Path $logDir (($flag -replace "\s.*$","").TrimStart("-") + ".log")
     $extra = @()
-    if ($flag -eq "-ground-handling-smoke") {
+    if ($flag -in "-ground-handling-smoke", "-ground-slide-smoke") {
         $extra = @("-nographics")
+    }
+    if ($flag -eq "-ground-handling-smoke") {
         $baseline = Join-Path $PSScriptRoot "baselines\ground-handling.json"
         if (Test-Path -LiteralPath $baseline -PathType Leaf) {
             $baselinePath = (Resolve-Path -LiteralPath $baseline).Path

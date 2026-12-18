@@ -6,7 +6,7 @@ namespace BurnWindow
     {
         internal float Steer, Throttle, Brake;
         internal float RiderWeight;
-        internal bool Handbrake, Reverse;
+        internal bool Handbrake, DirectionPedals;
     }
 
     internal interface IGroundSurface
@@ -31,6 +31,9 @@ namespace BurnWindow
     internal sealed class GroundDriving : IGroundVehicle
     {
         private const int GearCount = 6;
+        private const float DirectionChangeSpeed = .18f;
+        private const float ExtraLockResponseStart = .24f;
+        private const float HandbrakeReleaseSeconds = .14f;
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private readonly IGroundSurface course;
         private readonly GroundTuning tuningOverride;
@@ -40,6 +43,8 @@ namespace BurnWindow
         private readonly Wheel[] wheels = { new(), new(), new(), new() };
         private float shiftTimer;
         private float steering;
+        private float handbrakeRelease, slideRecovery;
+        private float airTime, jumpFeedback;
         private int gear;
         private bool reverse;
 
@@ -58,12 +63,15 @@ namespace BurnWindow
         internal GroundTelemetry Telemetry { get; private set; }
         internal void EnableTelemetry() => Telemetry = new GroundTelemetry();
         internal GroundHandlingProfile CopyProfile() => profile.Copy();
+        internal bool UsesSpeedSensitiveSteeringLock => profile.UseSteeringLockTable || profile.UseGripBasedSteeringLock;
         internal GroundStabilityAssist StabilityAssist { get; set; } = GroundStabilityAssist.Low;
         internal bool SampleHaptics { get; set; }
         internal float BrakeLimit { get; private set; }
         internal float PowerSlip { get; private set; }
-        internal float TireSlip { get; private set; }
         internal float RoadVibration { get; private set; }
+        internal float AccelerationVibration { get; private set; }
+        internal float BrakingVibration { get; private set; }
+        internal bool Reversing => reverse;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null)
@@ -82,6 +90,7 @@ namespace BurnWindow
         {
             float spinScale = profile == null ? 1f : profile.WheelRadius / handlingProfile.WheelRadius;
             profile = handlingProfile;
+            handbrakeRelease = slideRecovery = 0f;
             Body.mass = profile.Mass;
             Body.centerOfMass = new Vector3(profile.CenterOfMassX, profile.CenterOfMassY, profile.CenterOfMassZ);
             Body.inertiaTensor = new Vector3(profile.InertiaTensorX, profile.InertiaTensorY, profile.InertiaTensorZ);
@@ -109,10 +118,11 @@ namespace BurnWindow
             Body.angularVelocity = Vector3.zero;
             gear = 0;
             steering = shiftTimer = RearSlip = 0f;
+            handbrakeRelease = slideRecovery = airTime = jumpFeedback = 0f;
             reverse = false;
             EngineRpm = profile.IdleRpm;
             Contacts = 0;
-            BrakeLimit = PowerSlip = TireSlip = RoadVibration = 0f;
+            BrakeLimit = PowerSlip = RoadVibration = AccelerationVibration = BrakingVibration = 0f;
             Telemetry?.Reset(Body.linearVelocity);
             foreach (Wheel wheel in wheels)
             {
@@ -128,22 +138,27 @@ namespace BurnWindow
             Vector3 up = Body.rotation * Vector3.up;
             Vector3 forward = Body.rotation * Vector3.forward;
             float signedSpeed = Vector3.Dot(Body.linearVelocity, forward);
-            reverse = input.Reverse && (reverse || signedSpeed < profile.ReverseEngageSpeed);
-            if (reverse)
-                gear = 0;
+            ResolveDirectionPedals(ref input, signedSpeed);
 
             GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
             input.Throttle = Pedal(input.Throttle, profile.ThrottleInputExponent);
             input.Brake = Pedal(input.Brake, profile.BrakeInputExponent);
-            float lockAngle = profile.SteeringLock(Speed) * tuning.Get(GroundChannel.Steering);
+            GroundStabilityAssist assist = GroundSession.Active?.Player == this ? DevPanel.Settings.GroundAssist : StabilityAssist;
+            float lockAngle = AvailableSteeringLock(tuning);
+            float yawRate = Vector3.Dot(Body.angularVelocity, up);
+            float extraLock = ExtraSteeringLock(input.Steer, yawRate, lockAngle, tuning);
             float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), profile.SteeringInputExponent);
+            float target = lockAngle * response + Mathf.Sign(response) * extraLock *
+                Mathf.InverseLerp(ExtraLockResponseStart, 1f, Mathf.Abs(response));
+            float assistTorque = CountersteerHelp(ref target, input, assist, yawRate, signedSpeed, lockAngle + extraLock, dt);
             float steerRate = Mathf.Lerp(profile.LowSpeedSteeringRate, profile.HighSpeedSteeringRate,
                 Mathf.InverseLerp(profile.SteeringRateFadeStartSpeed, profile.SteeringRateFadeEndSpeed, Speed)) *
                 tuning.Get(GroundChannel.Response);
-            MoveSteering(lockAngle * response, dt * steerRate);
+            MoveSteering(target, dt * steerRate);
+            int previousContacts = Contacts;
             Contacts = 0;
             RearSlip = 0f;
-            BrakeLimit = PowerSlip = TireSlip = RoadVibration = 0f;
+            BrakeLimit = PowerSlip = RoadVibration = 0f;
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
@@ -153,40 +168,43 @@ namespace BurnWindow
                     Contacts++;
             }
             GroundSession.ApplyContactWeight(Body, Contacts, wheels.Length);
+            if (SampleHaptics)
+                SampleDrivingFeedback(input, signedSpeed, previousContacts, dt);
+            else
+                airTime = jumpFeedback = AccelerationVibration = BrakingVibration = 0f;
 
             float frontTransfer = AntiRoll(wheels[0], wheels[1], profile.FrontAntiRollRate);
             float rearTransfer = AntiRoll(wheels[2], wheels[3], profile.RearAntiRollRate);
             float wheelTorque = DriveTorque(input, dt) * tuning.Get(GroundChannel.Power);
             float gripScale = tuning.Get(GroundChannel.Grip);
             float brakeScale = tuning.Get(GroundChannel.Brakes);
+            float brake = input.Brake;
+            if (!input.DirectionPedals && signedSpeed < -profile.ForwardReengageSpeed && input.Throttle > 0f)
+                brake = Mathf.Max(brake, input.Throttle);
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
                 bool rear = i >= 2;
-                float brake = input.Brake;
-                if (signedSpeed < -profile.ForwardReengageSpeed && !reverse && input.Throttle > 0f)
-                    brake = Mathf.Max(brake, input.Throttle);
-                if (!reverse && input.Reverse)
-                    brake = 1f;
-
                 float brakeTorque = brake * (rear ? profile.RearBrakeTorque : profile.FrontBrakeTorque) * brakeScale;
                 if (rear && input.Handbrake)
                     brakeTorque += profile.HandbrakeTorque * tuning.Get(GroundChannel.RearBrake);
                 float drive = rear && (reverse || signedSpeed >= -profile.ForwardReengageSpeed) ? wheelTorque : 0f;
                 float transfer = (rear ? rearTransfer : frontTransfer) * (i % 2 == 0 ? 1f : -1f);
-                ApplyTire(i, wheel.Load + transfer, drive, brakeTorque, forward, up, dt, gripScale);
+                ApplyTire(i, wheel.Load + transfer, drive, brakeTorque, forward, up, dt, gripScale, input.Handbrake);
             }
+            handbrakeRelease = input.Handbrake ? HandbrakeReleaseSeconds : Mathf.Max(0f, handbrakeRelease - dt);
 
             float leftLoad = wheels[0].Load + wheels[2].Load;
             float rightLoad = wheels[1].Load + wheels[3].Load;
             float rollSupport = Mathf.Clamp01(Mathf.Min(leftLoad, rightLoad) / profile.FullRollSupportLoad);
             float rollRate = Vector3.Dot(Body.angularVelocity, forward);
             Body.AddTorque(-forward * (rollRate * profile.RollDamper * rollSupport));
-            GroundStabilityAssist assist = GroundSession.Active?.Player == this ? DevPanel.Settings.GroundAssist : StabilityAssist;
             bool highAssist = assist == GroundStabilityAssist.High;
             float yawGain = highAssist ? profile.HighStabilityYawGain : profile.LiftOffYawGain;
             if (assist != GroundStabilityAssist.Off && yawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
                 StabilizeYaw(input.Throttle, signedSpeed, up, yawGain, highAssist);
+            if (Contacts >= 3 && assistTorque != 0f)
+                Body.AddTorque(up * assistTorque);
             Body.AddForce(-Body.linearVelocity * (profile.LinearDrag + profile.QuadraticDrag * Speed));
             if (Contacts > 1)
             {
@@ -197,8 +215,97 @@ namespace BurnWindow
             }
         }
 
+        private void ResolveDirectionPedals(ref GroundInput input, float signedSpeed)
+        {
+            if (!input.DirectionPedals)
+            {
+                reverse = false;
+                return;
+            }
+
+            // Throttle and brake carry the forward and reverse pedal travel until the gear is resolved.
+            float forwardPedal = input.Throttle;
+            float reversePedal = input.Brake;
+            if (Contacts >= 2 && Speed <= DirectionChangeSpeed && !input.Handbrake)
+            {
+                if (reversePedal > 0f && forwardPedal == 0f)
+                    reverse = true;
+                else if (forwardPedal > 0f && reversePedal == 0f)
+                    reverse = false;
+            }
+
+            input.Throttle = reverse ? reversePedal : forwardPedal;
+            input.Brake = reverse ? forwardPedal : reversePedal;
+            if (input.Throttle > 0f && (reverse ? signedSpeed : -signedSpeed) > DirectionChangeSpeed)
+                input.Brake = Mathf.Max(input.Brake, input.Throttle);
+            if (input.Brake > 0f)
+                input.Throttle = 0f;
+            if (reverse)
+                gear = 0;
+        }
+
         private static float Pedal(float travel, float exponent) =>
             exponent == 1f ? travel : Mathf.Pow(Mathf.Clamp01(travel), Mathf.Max(.1f, exponent));
+
+        private float AvailableSteeringLock(GroundTuning tuning) =>
+            profile.SteeringLock(Speed) * tuning.Get(GroundChannel.Steering);
+
+        private float ExtraSteeringLock(float direction, float yawRate, float normalLock, GroundTuning tuning)
+        {
+            if (!profile.UseSteeringLockTable)
+                return 0f;
+
+            float slide = Mathf.InverseLerp(6f, 11f, RearSlip);
+            float countersteer = direction * yawRate < 0f ? Mathf.InverseLerp(.15f, .4f, Mathf.Abs(yawRate)) : 0f;
+            return (profile.LowSpeedSteeringLock * tuning.Get(GroundChannel.Steering) - normalLock) *
+                Mathf.Max(slide, countersteer);
+        }
+
+        internal float StickForSteeringAngle(float angle)
+        {
+            GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
+            float lockAngle = AvailableSteeringLock(tuning);
+            if (lockAngle <= 0f)
+                return 0f;
+            float yawRate = Vector3.Dot(Body.angularVelocity, Body.rotation * Vector3.up);
+            float extraLock = ExtraSteeringLock(angle, yawRate, lockAngle, tuning);
+            float absAngle = Mathf.Abs(angle);
+            float extraStartsAt = lockAngle * ExtraLockResponseStart;
+            float response = absAngle <= extraStartsAt ? absAngle / lockAngle :
+                Mathf.Lerp(ExtraLockResponseStart, 1f, Mathf.InverseLerp(extraStartsAt, lockAngle + extraLock, absAngle));
+            return Mathf.Sign(angle) * Mathf.Pow(response, 1f / profile.SteeringInputExponent);
+        }
+
+        private float CountersteerHelp(ref float target, GroundInput input, GroundStabilityAssist assist,
+            float yawRate, float signedSpeed, float lockAngle, float dt)
+        {
+            if (!profile.UseSlideRecoveryTuning || assist == GroundStabilityAssist.Off ||
+                input.Handbrake || Contacts < 3 || signedSpeed <= 5f)
+            {
+                slideRecovery = 0f;
+                return 0f;
+            }
+
+            // Let the correction fade after a catch so the first correction does not start a second slide.
+            slideRecovery = Mathf.Max(Mathf.InverseLerp(6f, 14f, RearSlip), slideRecovery - .24f * dt);
+            float countersteer = input.Steer * yawRate < 0f ? Mathf.InverseLerp(.12f, .32f, Mathf.Abs(yawRate)) : 0f;
+            float support = Mathf.Max(slideRecovery, .6f * countersteer) * Mathf.InverseLerp(5f, 12f, signedSpeed);
+            if (support <= 0f)
+                return 0f;
+
+            Vector3 frontAxle = Body.position + Body.rotation * (Vector3.forward * profile.HalfWheelbase);
+            Vector3 localTravel = Quaternion.Inverse(Body.rotation) * Body.GetPointVelocity(frontAxle);
+            float align = Mathf.Atan2(localTravel.x, Mathf.Max(profile.MinSlipAngleSpeed, localTravel.z)) * Mathf.Rad2Deg;
+            float correction = Mathf.Clamp(align - yawRate * Mathf.Rad2Deg * .12f, -lockAngle, lockAngle);
+            bool high = assist == GroundStabilityAssist.High;
+            // Give full stick authority during a large, deliberate catch.
+            float driverAuthority = input.Steer * yawRate < 0f
+                ? Mathf.InverseLerp(20f, 32f, Mathf.Abs(align)) * Mathf.InverseLerp(.85f, 1f, Mathf.Abs(input.Steer))
+                : 0f;
+            target = Mathf.Lerp(target, correction, support * (1f - driverAuthority) * (high ? .72f : .55f));
+            float maxTorque = high ? 2750f : 1800f;
+            return Mathf.Clamp(-yawRate * support * (high ? 3600f : 2500f), -maxTorque, maxTorque);
+        }
 
         private void MoveSteering(float target, float step)
         {
@@ -336,7 +443,7 @@ namespace BurnWindow
                 }
             }
 
-            float throttle = reverse ? 1f - input.Brake : input.Throttle;
+            float throttle = input.Throttle;
             EngineRpm = Mathf.Clamp(Mathf.Max(profile.UncoupledBaseRpm + throttle * profile.UncoupledThrottleRpm,
                 coupledRpm), profile.IdleRpm, profile.MaxEngineRpm);
             float torqueCurve = Mathf.Lerp(profile.LowRpmTorque, profile.PeakTorque,
@@ -354,7 +461,7 @@ namespace BurnWindow
         }
 
         private void ApplyTire(int index, float load, float drive, float brake, Vector3 forward, Vector3 up,
-            float dt, float gripScale)
+            float dt, float gripScale, bool handbrake)
         {
             Wheel wheel = wheels[index];
             wheel.SlipDegrees = 0f;
@@ -382,22 +489,59 @@ namespace BurnWindow
                 // The longitudinal spring is solved against wheel inertia before applying the shared friction limit.
                 float stiffness = profile.LongitudinalStiffness /
                     Mathf.Max(profile.MinLongitudinalStiffnessSpeed, Mathf.Abs(longitudinal));
-                float longitudinalForce = (freeOmega * profile.WheelRadius - longitudinal) * stiffness /
-                    (1f + stiffness * profile.WheelRadius * profile.WheelRadius * dt / profile.WheelInertia);
+                float inertiaCorrection = 1f + stiffness * profile.WheelRadius * profile.WheelRadius * dt / profile.WheelInertia;
                 float lateralForce = -(float)System.Math.Tanh(slip * (rear ? profile.RearLateralSlipGain : profile.FrontLateralSlipGain))
                     * load * profile.LateralForceScale;
                 float loadSensitivity = Mathf.Clamp(profile.GripAtReferenceLoad -
                     profile.GripLoadSensitivity * (load / profile.ReferenceTireLoad - 1f),
                     profile.MinLoadGripMultiplier, profile.MaxLoadGripMultiplier);
                 float grip = load * wheel.Surface * loadSensitivity * gripScale;
+                float slipDegrees = Mathf.Abs(wheel.SlipDegrees);
+                bool tunedRear = rear && profile.UseSlideRecoveryTuning;
+                bool releasing = tunedRear && !handbrake && handbrakeRelease > 0f && brake == 0f;
+                if (tunedRear)
+                {
+                    if (handbrake)
+                        lateralForce *= .94f;
+                    float direction = Mathf.Sign(longitudinal);
+                    if (releasing && wheel.Omega * profile.WheelRadius * direction < Mathf.Abs(longitudinal))
+                        wheel.Omega = Mathf.Lerp(wheel.Omega, longitudinal / profile.WheelRadius, 1f - Mathf.Exp(-dt / .045f));
+                    if (drive * direction > 0f && Mathf.Abs(longitudinal) > 3f)
+                    {
+                        // Keep more of the rear tires' force available for cornering as rear slip builds.
+                        float lateralDemand = Mathf.Min(Mathf.Abs(lateralForce), grip * .94f);
+                        float remainingGrip = Mathf.Sqrt(grip * grip - lateralDemand * lateralDemand);
+                        float driveForce = Mathf.Lerp(grip, remainingGrip, Mathf.InverseLerp(6f, 18f, slipDegrees));
+                        float allowedSpin = driveForce * inertiaCorrection / stiffness;
+                        float currentSpin = wheel.Omega * profile.WheelRadius * direction - Mathf.Abs(longitudinal);
+                        float torqueLimit = (allowedSpin - currentSpin) * profile.WheelInertia / (dt * profile.WheelRadius);
+                        drive = direction * Mathf.Clamp(torqueLimit, .15f * Mathf.Abs(drive), Mathf.Abs(drive));
+                    }
+                    freeOmega = Mathf.MoveTowards(wheel.Omega + drive * dt / profile.WheelInertia, 0f,
+                        brake * dt / profile.WheelInertia);
+                }
+                float longitudinalForce = (freeOmega * profile.WheelRadius - longitudinal) * stiffness / inertiaCorrection;
+                if (tunedRear && handbrake)
+                {
+                    // A locked rear tire still generates a lateral force. Reserve more grip as it swings out.
+                    float limit = grip * Mathf.Lerp(.68f, .48f, Mathf.InverseLerp(5f, 23f, slipDegrees));
+                    longitudinalForce = Mathf.Clamp(longitudinalForce, -limit, limit);
+                }
+                else if (releasing && longitudinalForce * longitudinal < 0f)
+                    longitudinalForce = Mathf.Sign(longitudinalForce) * Mathf.Min(Mathf.Abs(longitudinalForce), grip * .35f);
                 float utilization = new Vector2(longitudinalForce, lateralForce).magnitude / grip;
                 float scale = 1f / Mathf.Max(1f, utilization);
                 longitudinalForce *= scale;
                 lateralForce *= scale;
-                if (profile.LateralSlipFalloff > 0f)
-                    lateralForce *= 1f - profile.LateralSlipFalloff *
-                        Mathf.InverseLerp(profile.LateralSlipFalloffStartDegrees, profile.LateralSlipFalloffEndDegrees,
-                            Mathf.Abs(slip) * Mathf.Rad2Deg);
+                float falloff = tunedRear ? profile.RearLateralSlipFalloff : profile.LateralSlipFalloff;
+                if (falloff > 0f)
+                {
+                    float pastPeak = Mathf.InverseLerp(profile.LateralSlipFalloffStartDegrees,
+                        profile.LateralSlipFalloffEndDegrees, slipDegrees);
+                    if (profile.UseSlideRecoveryTuning)
+                        pastPeak = Mathf.SmoothStep(0f, 1f, pastPeak);
+                    lateralForce *= 1f - falloff * pastPeak;
+                }
 
                 // Brake against contact spin as well, allowing the handbrake to hold a locked rear axle.
                 wheel.Omega = freeOmega - longitudinalForce * profile.WheelRadius * dt / profile.WheelInertia;
@@ -426,13 +570,36 @@ namespace BurnWindow
         {
             float slip = (wheel.Omega * profile.WheelRadius - longitudinal) / longitudinal;
             float gripLimit = Mathf.InverseLerp(.9f, 1.15f, utilization);
-            float sliding = Mathf.InverseLerp(.08f, .32f, Mathf.Abs(slip));
-            float lateralSlide = Mathf.InverseLerp(3f, 12f, Mathf.Abs(wheel.SlipDegrees));
-            TireSlip = Mathf.Max(TireSlip, Mathf.Max(sliding, lateralSlide * gripLimit));
             if (brake > 0f)
                 BrakeLimit = Mathf.Max(BrakeLimit, Mathf.Max(gripLimit, Mathf.InverseLerp(.22f, .7f, -slip)));
             if (drive * longitudinal > 0f)
                 PowerSlip = Mathf.Max(PowerSlip, Mathf.InverseLerp(.06f, .25f, slip));
+        }
+
+        private void SampleDrivingFeedback(GroundInput input, float signedSpeed, int previousContacts, float dt)
+        {
+            float longitudinalG = Telemetry?.LongitudinalG ?? 0f;
+            float driveG = reverse ? -longitudinalG : longitudinalG;
+            float stoppingG = signedSpeed < 0f ? longitudinalG : -longitudinalG;
+            AccelerationVibration = input.Throttle > 0f && Contacts >= 2 ? Mathf.InverseLerp(.08f, .65f, driveG) : 0f;
+            BrakingVibration = (input.Brake > 0f || input.Handbrake) && Contacts >= 2 ?
+                Mathf.InverseLerp(.10f, 1.05f, stoppingG) : 0f;
+
+            jumpFeedback = Mathf.Max(0f, jumpFeedback - dt * 6f);
+            float verticalSpeed = Body.linearVelocity.y;
+            if (Contacts < 2)
+            {
+                if (previousContacts >= 2)
+                    jumpFeedback = Mathf.Max(jumpFeedback, .45f * Mathf.InverseLerp(.55f, 2.5f, verticalSpeed));
+                airTime += dt;
+            }
+            else
+            {
+                if (airTime > .06f)
+                    jumpFeedback = Mathf.Max(jumpFeedback, Mathf.InverseLerp(.7f, 4.5f, -verticalSpeed));
+                airTime = 0f;
+            }
+            RoadVibration = Mathf.Max(RoadVibration * Mathf.InverseLerp(.6f, 12f, Speed), jumpFeedback);
         }
 
         public void DrawWheels(Transform[] models)

@@ -8,6 +8,7 @@ namespace BurnWindow
     {
         internal const float GridStation = 14f;
         internal const float GridLane = 2.2f;
+        private static readonly GroundHandlingProfile GuideSteeringReference = GroundHandlingProfile.Current();
         private GroundCourse course;
         private IGroundVehicle vehicle;
         private GroundSession groundSession;
@@ -34,12 +35,19 @@ namespace BurnWindow
         private GroundRolloverVerification rollCheck;
         private MotorcycleVerification bikeCheck;
         private GroundHandlingVerification handlingCheck;
+        private GroundSlideVerification slideCheck;
 
         private void Awake()
         {
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.GroundSlideSmoke)
+            {
+                slideCheck = new GroundSlideVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.GroundHandlingSmoke)
             {
                 handlingCheck = new GroundHandlingVerification(transform);
@@ -207,7 +215,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
+            if (handlingCheck != null || slideCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
             {
@@ -229,7 +237,7 @@ namespace BurnWindow
                 Launch();
         }
 
-        internal static GroundInput ReadControls(bool riding, KeyCode reverseKey = KeyCode.R)
+        internal static GroundInput ReadControls(bool riding)
         {
             var pad = TrialInput.Pad;
             float keyboard = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
@@ -243,7 +251,7 @@ namespace BurnWindow
                 Throttle = Input.GetKey(KeyCode.W) ? 1f : pad?.rightTrigger.ReadValue() ?? 0f,
                 Brake = Input.GetKey(KeyCode.S) ? 1f : pad?.leftTrigger.ReadValue() ?? 0f,
                 Handbrake = Input.GetKey(KeyCode.Space) || pad?.rightShoulder.isPressed == true,
-                Reverse = !riding && (Input.GetKey(reverseKey) || pad?.leftShoulder.isPressed == true),
+                DirectionPedals = !riding,
                 RiderWeight = riding ? TrialInput.Blend(pitchKeys,
                     GroundAxis(pad?.rightStick.y.ReadUnprocessedValue() ?? 0f, tuning.Get(GroundChannel.WeightDeadzone))) : 0f
             };
@@ -258,6 +266,11 @@ namespace BurnWindow
         private void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (slideCheck != null)
+            {
+                slideCheck.Step(dt);
+                return;
+            }
             if (handlingCheck != null)
             {
                 handlingCheck.Step(dt);
@@ -420,6 +433,13 @@ namespace BurnWindow
                 float correction = Mathf.Max(Mathf.InverseLerp(1.3f, 4.6f, offset), Mathf.InverseLerp(.32f, .98f, Mathf.Abs(steer)));
                 targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f, targetSpeed), .72f * correction);
             }
+            else if (vehicle is GroundDriving car && car.UsesSpeedSensitiveSteeringLock)
+            {
+                // Preserve the guide's wheel-angle request as available lock changes with speed.
+                float angleRequest = GuideSteeringReference.SteeringLock(car.Speed) *
+                    (Mathf.Sign(steer) * Mathf.Pow(Mathf.Abs(steer), GuideSteeringReference.SteeringInputExponent));
+                steer = car.StickForSteeringAngle(angleRequest);
+            }
             return new GroundInput
             {
                 Steer = steer,
@@ -518,7 +538,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null)
+            if (handlingCheck != null || slideCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));
