@@ -117,11 +117,17 @@ namespace BurnWindow
                 hit.collider.attachedRigidbody != vehicle.Body)
                 desired = hit.point + hit.normal * .24f;
             float blend = snap ? 1f : 1f - Mathf.Exp((riding ? -11f : -22f) * Mathf.Min(.06f, Time.unscaledDeltaTime));
-            Vector3 place = Vector3.Lerp(camera.transform.position, desired, blend);
-            Quaternion view = Quaternion.LookRotation(focus + direction * 14.6f - place);
-            camera.transform.SetPositionAndRotation(place, Quaternion.Slerp(camera.transform.rotation, view, blend));
+            bool switched = !Smoke && GroundCamera.ReadSwitch();
+            if (Smoke || !GroundCamera.Place(camera, vehicle.Body, direction, riding, snap || switched))
+            {
+                Vector3 place = Vector3.Lerp(camera.transform.position, desired, switched ? 1f : blend);
+                Quaternion view = Quaternion.LookRotation(focus + direction * 14.6f - place);
+                camera.transform.SetPositionAndRotation(place, Quaternion.Slerp(camera.transform.rotation, view, blend));
+            }
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, GroundSpeedFx.FieldOfView(vehicle.Speed), blend);
             GroundSpeedFx.Show(camera, vehicle.Speed);
+            if (switched)
+                GroundSpeedFx.Announce(camera);
             snap = false;
         }
 

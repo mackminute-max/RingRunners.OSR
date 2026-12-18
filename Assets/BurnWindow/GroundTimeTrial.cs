@@ -580,12 +580,18 @@ namespace BurnWindow
 
             float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
             float blend = snapCamera ? 1f : 1f - Mathf.Exp((Riding ? -12f : -22f) * dt);
-            camera.transform.position = Vector3.Lerp(camera.transform.position, desired, blend);
-            Vector3 look = aim + heading * 9f - camera.transform.position;
-            camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
+            bool switched = GroundCamera.ReadSwitch();
+            if (!GroundCamera.Place(camera, vehicle.Body, heading, Riding, snapCamera || switched))
+            {
+                camera.transform.position = Vector3.Lerp(camera.transform.position, desired, switched ? 1f : blend);
+                Vector3 look = aim + heading * 9f - camera.transform.position;
+                camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
+            }
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView,
                 GroundSpeedFx.FieldOfView(vehicle.Speed), blend);
             GroundSpeedFx.Show(camera, vehicle.Speed);
+            if (switched)
+                GroundSpeedFx.Announce(camera);
             snapCamera = false;
         }
 
