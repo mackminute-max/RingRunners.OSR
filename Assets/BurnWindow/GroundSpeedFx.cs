@@ -9,7 +9,7 @@ namespace BurnWindow
         private const float StreakStartSpeed = 28f;
         private const float FullSpeed = 90f;
 
-        private float speed;
+        private float speed, labelUntil;
         private bool silent;
         private AudioSource drive, wind;
 
@@ -21,6 +21,13 @@ namespace BurnWindow
             if (!camera.TryGetComponent(out GroundSpeedFx effects))
                 effects = camera.gameObject.AddComponent<GroundSpeedFx>();
             effects.speed = speed;
+        }
+
+        // Name the view for a moment after it changes.
+        internal static void Announce(Camera camera)
+        {
+            if (camera.TryGetComponent(out GroundSpeedFx effects))
+                effects.labelUntil = Time.unscaledTime + 1.5f;
         }
 
         private void Awake()
@@ -50,6 +57,9 @@ namespace BurnWindow
 
         private void OnGUI()
         {
+            if (Time.unscaledTime < labelUntil)
+                RetroConsole.DrawText(new Rect(0f, Screen.height * .8f, Screen.width, 40f),
+                    "CAMERA  /  " + GroundCamera.Name(GroundCamera.View), 22, RetroConsole.Amber, TextAnchor.MiddleCenter);
             float strength = Mathf.InverseLerp(StreakStartSpeed, FullSpeed, speed);
             if (strength <= 0f || DevPanel.Settings.ReducedEffects || Event.current.type != EventType.Repaint)
                 return;
