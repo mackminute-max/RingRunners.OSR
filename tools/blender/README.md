@@ -1,0 +1,20 @@
+# Blender build scripts
+
+Ground car models are built from code so they can be rebuilt and tweaked without hand edits.
+
+`vanden_v720r.py` builds the Vanden V-720R Club Touring (Ground stage G2), reference art from Mack's
+turnarounds. Rebuild and re-export into Unity from the repo root:
+
+    bash tools/blender/run_blender.sh tools/blender/vanden_v720r.py <scratch-dir> --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V720R.fbx"
+
+Add `--render` for the six preview views and a contact sheet in `<scratch-dir>`.
+
+Blender 5.3.1 here is a Microsoft Store install, so only the `blender-launcher.exe` alias runs and it
+returns before the script ends; `run_blender.sh` waits for the script's `done.txt`. Set `V720R_BLENDER`
+to use another Blender.
+
+The model's origin is the Ground car rigidbody origin, and the wheels `Wheel_FL/FR/RL/RR` sit on the
+GroundHandlingProfile.Club mounts (x +-0.86, y 0.13, z +-1.35, radius 0.36), so the physics does not change.
+Check an import with `Unity.exe -batchmode -nographics -quit -projectPath . -executeMethod BurnWindow.Editor.GroundModelCheck.Run`.
+`Livery` is a separate object and material set from the base paint. In game, `GroundTimeTrial.CreateBody`
+maps the model's materials by name and tints `V720R_Paint` with the car's catalog or rival colour.

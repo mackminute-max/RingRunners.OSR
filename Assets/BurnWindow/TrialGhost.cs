@@ -182,7 +182,9 @@ namespace BurnWindow
             var material = new Material(Resources.Load<Shader>("TrialGhost"));
             foreach (Renderer renderer in ghost.GetComponentsInChildren<Renderer>())
             {
-                renderer.sharedMaterial = material;
+                var materials = new Material[renderer.sharedMaterials.Length];
+                System.Array.Fill(materials, material);
+                renderer.sharedMaterials = materials;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
             }

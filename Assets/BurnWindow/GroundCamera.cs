@@ -40,9 +40,16 @@ namespace BurnWindow
             if (view == GroundView.Hood)
             {
                 // Fixed to the car, just above the nose, so only the front end is in the picture.
+                // Each car model sets its own seat with a GroundCarView on the body.
                 Vector3 seat = riding ? new Vector3(0f, 1.32f, .28f) : new Vector3(0f, 1.2f, .42f);
+                float pitch = riding ? 7f : 4f;
+                if (!riding && car.TryGetComponent(out GroundCarView carView))
+                {
+                    seat = carView.HoodSeat;
+                    pitch = carView.HoodPitch;
+                }
                 camera.transform.SetPositionAndRotation(car.TransformPoint(seat),
-                    car.rotation * Quaternion.Euler(riding ? 7f : 4f, 0f, 0f));
+                    car.rotation * Quaternion.Euler(pitch, 0f, 0f));
                 return true;
             }
             if (view != GroundView.LowChase)

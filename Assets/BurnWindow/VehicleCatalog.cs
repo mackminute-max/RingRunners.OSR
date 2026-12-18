@@ -36,7 +36,7 @@ namespace BurnWindow
             new("stratos-s4", "STRATOS S-4 KESTREL", Discipline.Atmospheric, 0, 1, new Color(.90f, .64f, .24f)),
             new("crius-u12", "CRIUS U-12 DOCKHAND", Discipline.Orbital, 0, 1, new Color(.71f, .76f, .83f)),
             new("van-rijn-vr80", HoverCourse.Chassis, Discipline.AntiGrav, 0, 1, new Color(.29f, .57f, .88f)),
-            new("vanden-v240", GroundCourse.Car, Discipline.Ground, 0, 1, new Color(.035f, .44f, .39f), GroundHandlingProfile.Club),
+            new("vanden-v240", GroundCourse.Car, Discipline.Ground, 0, 1, new Color(.549f, .125f, .169f), GroundHandlingProfile.Club),
 
             // PLACEHOLDER roster and prices, retune
             new("meridian-m7", "Meridian M-7 Skiff", Discipline.Atmospheric, 500, 2, new Color(.79f, .23f, .16f)),
