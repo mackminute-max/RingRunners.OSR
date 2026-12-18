@@ -108,7 +108,8 @@ namespace BurnWindow
             {
                 Index = 2,
                 Name = "Kraken Grand Prix",
-                Description = "Long straight, tight hairpins and a technical middle section.",
+                Description = "Long straight, tight hairpins and a technical middle section, under a pressure dome.",
+                Dome = true,
                 Closed = true,
                 RoadHalf = 8f,
                 Points = points,

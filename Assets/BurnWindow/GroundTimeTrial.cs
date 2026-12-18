@@ -59,8 +59,9 @@ namespace BurnWindow
             GroundSeasonEvent.Pending = null;
             // Season rounds are always run on Copper Ridge.
             course = new GroundCourse(transform, seasonEvent != null ? GroundCourse.CopperRidgeIndex :
-                TrialVerification.RingwardDomeSmoke ? GroundCourse.RingwardDomeIndex : TitanHub.GroundCourseIndex);
-            laps = course.Closed ? TitanHub.GroundLaps : 1;
+                TrialVerification.DomeSmokeCourse >= 0 ? TrialVerification.DomeSmokeCourse : TitanHub.GroundCourseIndex);
+            // The dome smoke races run two laps so the long Kraken lap fits the smoke time limit.
+            laps = !course.Closed ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
             timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
@@ -78,7 +79,8 @@ namespace BurnWindow
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty,
                         groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()));
-                arcade = new ArcadeRace(timing, rivals, difficulty, course.Closed ? 100f * laps : 150f, ids,
+                // Longer laps (Kraken Grand Prix takes well over 100 s) get a longer cut-off before a racer is retired.
+                arcade = new ArcadeRace(timing, rivals, difficulty, course.Closed ? Mathf.Max(100f, course.Length / 16f) * laps : 150f, ids,
                     GridOffset, simulateContacts: false);
                 // The test circuits pay no career rewards.
                 if (seasonEvent == null && course.Layout.Index == GroundCourse.CopperRidgeIndex)
@@ -109,9 +111,9 @@ namespace BurnWindow
                     FailArcade("The hub did not start a car Arcade race.");
                     return;
                 }
-                if (TrialVerification.RingwardDomeSmoke && course.MissingKitAssets > 0)
+                if (TrialVerification.DomeSmokeCourse >= 0 && course.MissingKitAssets > 0)
                 {
-                    FailArcade($"Ringward Dome is missing {course.MissingKitAssets} trackside kit models.");
+                    FailArcade($"{course.Title} is missing {course.MissingKitAssets} trackside kit models.");
                     return;
                 }
                 Time.timeScale = 6f;

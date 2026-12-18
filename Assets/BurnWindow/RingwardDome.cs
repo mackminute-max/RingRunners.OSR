@@ -4,28 +4,31 @@ using UnityEngine.Rendering;
 
 namespace BurnWindow
 {
-    // Ringward Dome: the oval dressed with the Blender trackside kit under a pressure dome, with Saturn overhead.
-    // The oval runs anticlockwise, so the infield is always on the driver's left (side -1).
+    // Domed Ground venues (Ringward Dome, Kraken Grand Prix): the circuit dressed with the Blender trackside kit
+    // under a pressure dome, with Saturn overhead. The dome is a stadium shape fitted around the circuit.
     internal sealed partial class GroundCourse
     {
         private const float BarrierPitch = 3f;
         private const float DomeSpring = 41.14f;   // height of the pylon arm tips, where the ribs start
-        private const float DomeRise = 92f;
-        private const float DomeFoot = 178f;       // pylon distance from the oval's centre line
-        private static readonly Vector3 DomeSouth = new(-130f, 0f, 0f), DomeNorth = new(-130f, 0f, 500f);
+        private float DomeRise;
+        private float DomeFoot;                    // pylon distance from the dome's centre line
+        private Vector3 DomeSouth, DomeNorth;      // ends of the dome's centre line, which runs along world Z
+        private int infield;                       // the side of the road the infield is on: -1 left, 1 right
         private static readonly Vector3 SunDirection = new Vector3(.62f, .36f, .44f).normalized;
 
         internal int MissingKitAssets { get; private set; }
+        internal int Infield => infield;
 
         private void BuildDome(Transform root)
         {
-            var venue = new GameObject("Ringward Dome venue").transform;
+            var venue = new GameObject(Title + " venue").transform;
+            FitDome();
             venue.SetParent(root, false);
             var materials = KitMaterials();
             var kit = new TracksideKit(materials);
             MissingKitAssets = kit.Missing;
             if (kit.Missing > 0)
-                Debug.LogError($"Ringward Dome: {kit.Missing} trackside kit models are missing from Resources/Ground/Track.");
+                Debug.LogError($"{Title}: {kit.Missing} trackside kit models are missing from Resources/Ground/Track.");
 
             Material glowWhite = Glow(new Color(.97f, .95f, .9f), 2.2f);
             Material glowAmber = Glow(new Color(1f, .55f, .18f), 2.6f);
@@ -66,66 +69,155 @@ namespace BurnWindow
                 kit.Place(venue, "ImpactStack", before.At(side * 11.3f), Quaternion.LookRotation(-before.Forward, before.Up), solid: true);
             }
 
-            // Main straight: grandstands outside, pit garages in the infield.
-            for (float s = 70f; s <= 430f; s += 8f)
-            {
-                Frame end = Sample(s + 8f);
-                Quaternion facing = Quaternion.LookRotation(Flat(end.Right), Vector3.up);
-                GameObject stand = kit.Place(venue, "Grandstand", Ground(end.At(Shoulder + 3.4f)), facing);
-                if (stand != null)
-                    kit.Place(venue, "Grandstand_Roof", stand.transform.position + Vector3.up * 3.28f, facing);
-            }
-            for (float s = 150f; s <= 330f; s += 8f)
-            {
-                Frame end = Sample(Length * .5f + s + 8f);
-                Quaternion facing = Quaternion.LookRotation(Flat(end.Right), Vector3.up);
-                GameObject stand = kit.Place(venue, "Grandstand", Ground(end.At(Shoulder + 3.4f)), facing);
-                if (stand != null)
-                    kit.Place(venue, "Grandstand_Roof", stand.transform.position + Vector3.up * 3.28f, facing);
-            }
+            // Start straight: grandstands outside, pit garages in the infield; more stands along the longest other straight.
+            int outside = -infield;
+            var taken = new List<(Vector3 Point, float Radius)>();
+            float startEnd = StraightEnd(GateStations[0]);
+            float standsTo = Mathf.Min(430f, startEnd - 40f);
+            Stands(kit, venue, 70f, standsTo, outside, taken);
+            (float from, float to) = LongestStraight(startEnd + 40f, Length - 60f);
+            if (to - from > 140f)
+                Stands(kit, venue, from + 30f, to - 30f, outside, taken);
+
             Material apron = Textured("VesperConcrete", new Color(.50f, .47f, .44f), 5f);
-            for (float s = 110f; s <= 385f; s += 5f)
+            float pitFrom = 110f, pitTo = Mathf.Min(385f, startEnd - 50f);
+            for (float s = pitFrom; s <= pitTo; s += 5f)
             {
-                Frame frame = Sample(s);
-                kit.Place(venue, "PitGarage", Ground(frame.At(-(Shoulder + 10f))), Quaternion.LookRotation(-Flat(frame.Right), Vector3.up));
+                Frame frame = Sample(s + (infield == 1 ? 5f : 0f));
+                Vector3 corner = Ground(frame.At(infield * (Shoulder + 10f)));
+                Vector3 middle = Ground(Sample(s + 2.5f).At(infield * (Shoulder + 14f)));
+                if (!Clear(middle, Shoulder + 12f, taken))
+                    continue;
+                kit.Place(venue, "PitGarage", corner, Quaternion.LookRotation(infield * Flat(frame.Right), Vector3.up));
+                taken.Add((middle, 6f));
             }
-            Frame pit = Sample(250f);
-            Box(venue, "Pit apron", Ground(pit.At(-(Shoulder + 5f))) - Vector3.up * .45f, new Vector3(9.6f, 1f, 300f),
-                Quaternion.LookRotation(Flat(pit.Forward)), apron);
-            foreach (float s in new[] { 104f, 396f })
+            Frame pit = Sample((pitFrom + pitTo) * .5f);
+            Box(venue, "Pit apron", Ground(pit.At(infield * (Shoulder + 5f))) - Vector3.up * .45f,
+                new Vector3(9.6f, 1f, pitTo - pitFrom + 15f), Quaternion.LookRotation(Flat(pit.Forward)), apron);
+            foreach (float s in new[] { pitFrom - 6f, pitTo + 11f })
             {
                 Frame frame = Sample(s);
                 for (int i = 0; i < 3; i++)
-                    kit.Place(venue, "ImpactStack", Ground(frame.At(-(Shoulder + 2f + 2.2f * i))),
-                        Quaternion.LookRotation(Flat(frame.Forward) * (s < 200f ? 1f : -1f), Vector3.up));
+                    kit.Place(venue, "ImpactStack", Ground(frame.At(infield * (Shoulder + 2f + 2.2f * i))),
+                        Quaternion.LookRotation(Flat(frame.Forward) * (s < pitFrom ? 1f : -1f), Vector3.up));
             }
 
-            // Billboards behind the barriers, light towers around the circuit.
+            // Billboards behind the barriers, light towers around the circuit, wherever no other road is near.
             for (float s = 40f; s < Length - 20f; s += 115f)
             {
                 Frame frame = Sample(s);
-                int side = Turning(s - 30f, s + 30f) ? 1 : (int)Mathf.Repeat(s / 115f, 2f) * 2 - 1;
-                if (side == 1 && s > 60f && s < 440f)
-                    continue; // the grandstands are there
-                kit.Place(venue, "Signage", Ground(frame.At(side * (Shoulder + 1.6f))),
-                    Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                int side = (int)Mathf.Repeat(s / 115f, 2f) * 2 - 1;
+                Vector3 at = Ground(frame.At(side * (Shoulder + 1.6f)));
+                if (!Clear(at, Shoulder + 1f, taken))
+                    continue;
+                kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                taken.Add((at, 3f));
             }
             for (float s = 20f; s < Length; s += 68f)
             {
                 Frame frame = Sample(s);
                 foreach (int side in new[] { -1, 1 })
                 {
-                    float offset = side == 1 ? Shoulder + 12.5f : -(Shoulder + (s > 100f && s < 400f ? 21f : 5f));
-                    kit.Place(venue, "LightTower", Ground(frame.At(offset)),
-                        Quaternion.LookRotation(-Mathf.Sign(offset) * Flat(frame.Right), Vector3.up));
+                    float offset = side * (Shoulder + 12.5f);
+                    if (side == infield && s > pitFrom - 10f && s < pitTo + 10f)
+                        offset = side * (Shoulder + 21f);
+                    Vector3 at = Ground(frame.At(offset));
+                    if (!Clear(at, Shoulder + 4f, taken))
+                        continue;
+                    kit.Place(venue, "LightTower", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                    taken.Add((at, 3f));
                 }
             }
 
             BuildDomeShell(kit, venue, materials);
             BuildSkyline(venue);
             StaticBatchingUtility.Combine(venue.gameObject);
-            if (TrialVerification.Has("-ringward-dome-shots"))
+            if (TrialVerification.Has("-dome-shots"))
                 venue.gameObject.AddComponent<RingwardDomeShots>().Course = this;
+        }
+
+        // Grandstand bays (8 m each) with roofs along one side of the road between two stations.
+        private void Stands(TracksideKit kit, Transform venue, float from, float to, int side, List<(Vector3 Point, float Radius)> taken)
+        {
+            for (float s = from; s <= to; s += 8f)
+            {
+                // The stand's origin is its front-left corner and its +X runs along the front.
+                Frame corner = Sample(side == 1 ? s + 8f : s);
+                Quaternion facing = Quaternion.LookRotation(side * Flat(corner.Right), Vector3.up);
+                Vector3 middle = Ground(Sample(s + 4f).At(side * (Shoulder + 6.3f)));
+                if (!Clear(middle, Shoulder + 5f, taken))
+                    continue;
+                GameObject stand = kit.Place(venue, "Grandstand", Ground(corner.At(side * (Shoulder + 3.4f))), facing);
+                if (stand != null)
+                    kit.Place(venue, "Grandstand_Roof", stand.transform.position + Vector3.up * 3.28f, facing);
+                taken.Add((middle, 6f));
+            }
+        }
+
+        // True when a prop at p stays this far from every part of the road and clear of props already placed.
+        private bool Clear(Vector3 p, float fromRoad, List<(Vector3 Point, float Radius)> taken)
+        {
+            for (int i = 0; i < frames.Length; i += 2)
+            {
+                Vector3 d = frames[i].Center - p;
+                if (d.x * d.x + d.z * d.z < fromRoad * fromRoad)
+                    return false;
+            }
+            foreach ((Vector3 point, float radius) in taken)
+                if ((point - p).sqrMagnitude < radius * radius)
+                    return false;
+            return true;
+        }
+
+        private float StraightEnd(float from)
+        {
+            float s = from;
+            while (s < Length - 30f && !Turning(s, s + 40f))
+                s += 10f;
+            return s;
+        }
+
+        private (float, float) LongestStraight(float from, float to)
+        {
+            (float, float) best = (0f, 0f);
+            for (float s = from; s < to; s += 10f)
+            {
+                if (Turning(s, s + 40f))
+                    continue;
+                float end = Mathf.Min(StraightEnd(s), to);
+                if (end - s > best.Item2 - best.Item1)
+                    best = (s, end);
+                s = end;
+            }
+            return best;
+        }
+
+        // Fits a stadium-shaped dome around the circuit: a centre line along Z and a radius that clears the barriers.
+        private void FitDome()
+        {
+            float area = 0f, minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            for (int i = 0; i < frames.Length - 1; i++)
+            {
+                Vector3 a = frames[i].Center, b = frames[i + 1].Center;
+                area += a.x * b.z - b.x * a.z;
+                minX = Mathf.Min(minX, a.x); maxX = Mathf.Max(maxX, a.x);
+                minZ = Mathf.Min(minZ, a.z); maxZ = Mathf.Max(maxZ, a.z);
+            }
+            // Anticlockwise seen from above (positive area with X east and Z north) keeps the infield on the left.
+            infield = area > 0f ? -1 : 1;
+            float half = Mathf.Max(0f, (maxZ - minZ) - (maxX - minX)) * .5f;
+            float middleZ = (minZ + maxZ) * .5f, middleX = (minX + maxX) * .5f;
+            DomeSouth = new Vector3(middleX, 0f, middleZ - half);
+            DomeNorth = new Vector3(middleX, 0f, middleZ + half);
+            float reach = 0f;
+            foreach (Frame frame in frames)
+            {
+                Vector3 p = frame.Center;
+                float dz = p.z - Mathf.Clamp(p.z, DomeSouth.z, DomeNorth.z);
+                reach = Mathf.Max(reach, Mathf.Sqrt((p.x - middleX) * (p.x - middleX) + dz * dz));
+            }
+            DomeFoot = reach + Shoulder + 34.8f;
+            DomeRise = DomeFoot * .52f;
         }
 
         // Places one modular run piece from station s to s + 3 m. Road-facing is the model's +X.
@@ -188,11 +280,14 @@ namespace BurnWindow
             Material trim = materials["MAT_RR_Track_Charcoal"];
             float straight = DomeNorth.z - DomeSouth.z;
             var stations = new List<float>();
-            for (int i = 0; i < 6; i++) stations.Add(straight * (i + .5f) / 6f);
             float arc = Mathf.PI * DomeFoot;
-            for (int i = 0; i <= 6; i++) stations.Add(straight + arc * i / 6f);
-            for (int i = 0; i < 6; i++) stations.Add(straight + arc + straight * (i + .5f) / 6f);
-            for (int i = 0; i <= 6; i++) stations.Add(2f * straight + arc + arc * i / 6f);
+            int bays = Mathf.RoundToInt(straight / 83f), arcs = Mathf.Max(4, Mathf.RoundToInt(arc / 92f));
+            for (int i = 0; i < bays; i++) stations.Add(straight * (i + .5f) / bays);
+            for (int i = 0; i <= arcs; i++) stations.Add(straight + arc * i / arcs);
+            for (int i = 0; i < bays; i++) stations.Add(straight + arc + straight * (i + .5f) / bays);
+            for (int i = 0; i <= arcs; i++)
+                if (bays > 0 || (i > 0 && i < arcs))
+                    stations.Add(2f * straight + arc + arc * i / arcs);
 
             var tips = new List<Vector3>();
             foreach (float t in stations)
@@ -250,7 +345,7 @@ namespace BurnWindow
         }
 
         // A point on the dome: the rib from a footing point, at angle theta (0 at the springing, pi/2 at the ridge).
-        private static Vector3 DomeSurface(Vector3 spring, float theta)
+        private Vector3 DomeSurface(Vector3 spring, float theta)
         {
             Vector3 ridge = new(DomeSouth.x, 0f, Mathf.Clamp(spring.z, DomeSouth.z, DomeNorth.z));
             Vector3 out_ = new(spring.x - ridge.x, 0f, spring.z - ridge.z);
@@ -258,7 +353,7 @@ namespace BurnWindow
         }
 
         // A point on a stadium outline around the oval's centre line, measured anticlockwise from the south-east.
-        private static Vector3 Perimeter(float t, float radius, out Vector3 inward)
+        private Vector3 Perimeter(float t, float radius, out Vector3 inward)
         {
             float straight = DomeNorth.z - DomeSouth.z, arc = Mathf.PI * radius;
             t = Mathf.Repeat(t, 2f * straight + 2f * arc);
@@ -299,7 +394,7 @@ namespace BurnWindow
         }
 
         // Titan settlement silhouettes beyond the dome.
-        private static void BuildSkyline(Transform venue)
+        private void BuildSkyline(Transform venue)
         {
             var random = new System.Random(2222);
             Material shell = Textured("VesperConcrete", new Color(.52f, .44f, .38f), 9f);
@@ -308,8 +403,8 @@ namespace BurnWindow
             for (int i = 0; i < 70; i++)
             {
                 float bearing = (float)random.NextDouble() * Mathf.PI * 2f;
-                float distance = 520f + (float)random.NextDouble() * 900f;
-                Vector3 p = centre + new Vector3(Mathf.Cos(bearing), 0f, Mathf.Sin(bearing) * 1.35f) * distance;
+                float distance = DomeFoot + 340f + (float)random.NextDouble() * 900f;
+                Vector3 p = centre + new Vector3(Mathf.Cos(bearing) * distance, 0f, Mathf.Sin(bearing) * (distance + DomeNorth.z - centre.z));
                 if (i % 3 == 0)
                 {
                     float r = random.Next(25, 85);
@@ -333,7 +428,7 @@ namespace BurnWindow
 
         private Camera LightDome(Transform root)
         {
-            var sun = new GameObject("Ringward Dome sun", typeof(Light));
+            var sun = new GameObject("Dome sun", typeof(Light));
             sun.transform.SetParent(root, false);
             sun.transform.rotation = Quaternion.LookRotation(-SunDirection);
             Light light = sun.GetComponent<Light>();
@@ -372,7 +467,7 @@ namespace BurnWindow
         }
     }
 
-    // Review captures of the venue from fixed viewpoints: -ringward-dome-shots writes PNGs to the verification folder.
+    // Review captures of the venue from fixed viewpoints: -dome-shots writes bitmaps to the verification folder.
     internal sealed class RingwardDomeShots : MonoBehaviour
     {
         internal GroundCourse Course;
@@ -386,10 +481,10 @@ namespace BurnWindow
             {
                 ("grid", 0f, 3f, 2.2f, 0f, 4f),
                 ("gantry", -60f, -6f, 6f, 0f, 2f),
-                ("stands", 260f, -11f, 3f, 32f, 4f),
-                ("turn", 560f, 5f, 1.8f, -20f, 2f),
-                ("back", 1100f, -10f, 8f, 35f, -6f),
-                ("high", 250f, -150f, 55f, 75f, -22f),
+                ("stands", 260f, 11f * Course.Infield, 3f, -32f * Course.Infield, 4f),
+                ("turn", Course.Length * .31f, 5f, 1.8f, -20f, 2f),
+                ("back", Course.Length * .6f, -10f, 8f, 35f, -6f),
+                ("high", 250f, 150f * Course.Infield, 55f, -75f * Course.Infield, -22f),
             };
             var target = new RenderTexture(1600, 900, 24);
             var host = new GameObject("Review camera", typeof(Camera));
@@ -408,9 +503,9 @@ namespace BurnWindow
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
                 pixels.Apply();
-                string path = System.IO.Path.Combine(TrialVerification.Folder, $"ringward-dome-{view.Name}.bmp");
+                string path = System.IO.Path.Combine(TrialVerification.Folder, $"{Course.Title.ToLowerInvariant().Replace(' ', '-')}-{view.Name}.bmp");
                 System.IO.File.WriteAllBytes(path, Bitmap(pixels));
-                Debug.Log("Ringward Dome review shot " + path);
+                Debug.Log("Dome review shot " + path);
             }
             RenderTexture.active = null;
             camera.targetTexture = null;
