@@ -10,6 +10,7 @@ Shader "BurnWindow/RingwardSky"
         _SaturnSize ("Saturn angular radius", Float) = .2
         _RingNormal ("Ring plane normal", Vector) = (.22,1,-.38,0)
         _SunDir ("Sun direction", Vector) = (.62,.36,.44,0)
+        _Night ("Night", Float) = 0
     }
     SubShader
     {
@@ -26,7 +27,7 @@ Shader "BurnWindow/RingwardSky"
 
             fixed4 _Zenith, _Horizon, _Below;
             float4 _SaturnDir, _RingNormal, _SunDir;
-            float _SaturnSize;
+            float _SaturnSize, _Night;
 
             struct Varyings
             {
@@ -79,6 +80,18 @@ Shader "BurnWindow/RingwardSky"
                 float2 cloudUv = ray.xz / (abs(h) + .18) * float2(1.1, 2.6);
                 float cloud = smoothstep(.45, .78, Fbm(cloudUv * 1.7)) * saturate(h * 4) * (1 - saturate(h * 1.4));
                 sky = lerp(sky, float3(.98, .70, .46), cloud * .42);
+                if (_Night > .5)
+                {
+                    // A black sky with stars, falling to an amber haze along the horizon.
+                    float glow = pow(1 - saturate(h * 2.6), 3);
+                    sky = lerp(float3(.012, .011, .022), float3(.50, .26, .09), glow);
+                    sky = lerp(sky, float3(.10, .06, .035), saturate(-h * 6));
+                    float3 cell = floor(ray * 260);
+                    float pick = Hash(cell.xy + cell.z * 17.7);
+                    float spot = 1 - saturate(length(frac(ray * 260) - .5) * 2.4);
+                    sky += step(.985, pick) * spot * saturate(h * 5) * (.4 + .9 * frac(pick * 977));
+                    sky += float3(.30, .17, .08) * cloud * .12;
+                }
 
                 float3 centre = normalize(_SaturnDir.xyz);
                 float3 normal = normalize(_RingNormal.xyz);
@@ -95,30 +108,36 @@ Shader "BurnWindow/RingwardSky"
                     float latitude = dot(n, normal);
                     float3 east = normalize(cross(normal, float3(0, 0, 1)));
                     float longitude = atan2(dot(n, cross(normal, east)), dot(n, east));
-                    float flow = Noise(float2(longitude * 6.2, latitude * 70)) - .5;
+                    float2 swirl = float2(longitude * 5.0, latitude * 22.0);
+                    float flow = (Fbm(swirl + Fbm(swirl * 1.7) * 2.2) - .5) * 2.4;
                     float belts = smoothstep(-.4, .5, sin(latitude * 38 + flow * 1.3) * .6 + .4 * sin(latitude * 91 + flow));
                     float3 clouds = lerp(float3(.70, .46, .28), float3(.98, .86, .66), belts);
                     clouds = lerp(clouds, float3(.64, .62, .62), smoothstep(.7, .95, abs(latitude)) * .6);
-                    float light = pow(saturate(dot(n, sun) * .9 + .1), .6);
-                    color = clouds * (.10 + .95 * light);
+                    // Saturn is lit from the left, so its day side and terminator both show.
+                    float3 starlight = normalize(float3(-.86, .30, -.40));
+                    float light = pow(saturate(dot(n, starlight) * .9 + .1), .7);
+                    color = clouds * (.09 + 1.05 * light);
                     coverage = smoothstep(0, .004, disc);
                 }
 
                 float ringT = dot(centre, normal) / dot(ray, normal);
                 if (ringT > 0 && ringT < planetT)
                 {
-                    float r = length(ray * ringT - centre) / radius;
+                    float r = length(ray * ringT - centre) / radius / .7;
                     float w = max(.004, fwidth(r));
                     float density = .25 * Band(r, 1.24, 1.53, w) + .75 * Band(r, 1.53, 1.95, w) +
                         .55 * Band(r, 2.03, 2.27, w) + .35 * Band(r, 2.31, 2.33, w);
-                    density *= .86 + .14 * sin(r * 55) * saturate(.02 / max(fwidth(r * 55), .001));
-                    float3 ice = lerp(float3(.86, .74, .60), float3(.98, .90, .78), Band(r, 1.53, 1.95, w));
-                    color = lerp(color, ice * (.55 + .45 * saturate(dot(normal, sun) + .6)), saturate(density) * .85);
-                    coverage = max(coverage, saturate(density) * .85);
+                    // Fine ringlets, filtered so they do not shimmer.
+                    density *= .80 + .14 * sin(r * 55) * saturate(1.5 - fwidth(r * 55)) +
+                        .10 * sin(r * 173) * saturate(1.5 - fwidth(r * 173));
+                    float3 ice = lerp(float3(1.02, .84, .62), float3(1.18, 1.05, .86), Band(r, 1.53, 1.95, w));
+                    color = lerp(color, ice * (.65 + .35 * saturate(dot(normal, sun) + .6)), saturate(density) * .96);
+                    coverage = max(coverage, saturate(density) * .96);
                 }
 
                 // Seen through Titan's haze: the planet is softened toward the sky colour near the horizon.
-                float haze = .22 + .4 * (1 - saturate(h * 2.2));
+                float haze = .10 + .55 * pow(1 - saturate(h * 3), 2);
+                haze = lerp(haze, haze * .8, _Night);
                 color = lerp(sky, lerp(color, sky, haze), coverage);
                 return fixed4(color, 1);
             }

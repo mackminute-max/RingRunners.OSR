@@ -33,7 +33,9 @@ Shader "BurnWindow/VesperAsphalt"
         void Surf(Input input, inout SurfaceOutputStandard output)
         {
             float2 p = input.worldPos.xz;
-            float detail = Noise(p * 2.4);
+            // Fine grain smaller than a pixel only sparkles, so it fades to its average with distance.
+            float footprint = max(fwidth(p.x), fwidth(p.y));
+            float detail = lerp(Noise(p * 2.4), .5, saturate(footprint * 4 - .25));
             float wear = Noise(p * .087);
             float sheen = smoothstep(.48,.78,Noise(p * float2(.12,.39)));
             output.Albedo = _Base.rgb * (.79 + detail * .19 + wear * .28 - sheen * .14);

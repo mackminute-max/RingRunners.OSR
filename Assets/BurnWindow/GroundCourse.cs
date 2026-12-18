@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -115,7 +116,9 @@ namespace BurnWindow
             foreach (int side in new[] { -1, 1 })
             {
                 float edge = side * (RoadHalf - .23f);
-                Strip(root, "Road edge line", edge - .075f, edge + .075f, .018f, .018f, paint, false);
+                // Under the dome the venue lays its own lit edge lines; a second set here would flicker against them.
+                if (!dome)
+                    Line(root, "Road edge line", edge - .075f, edge + .075f, .018f, .018f, new Color(.87f, .83f, .64f));
                 float rail = side * Shoulder;
                 Collider wall = Strip(root, "Guardrail", rail, rail, .04f, .98f, steel, true, facingIn: side == -1);
                 wall.sharedMaterial = railContact;
@@ -284,6 +287,24 @@ namespace BurnWindow
             var collider = host.AddComponent<MeshCollider>();
             collider.sharedMesh = mesh;
             return collider;
+        }
+
+        // A road line drawn with LitLine, which keeps it at least two pixels wide far away.
+        private void Line(Transform root, string name, float left, float right, float low, float high, Color color,
+            bool facingIn = false)
+        {
+            var material = new Material(Resources.Load<Shader>("LitLine")) { color = color };
+            Strip(root, name, left, right, low, high, material, false, facingIn: facingIn);
+            Mesh mesh = root.GetChild(root.childCount - 1).GetComponent<MeshFilter>().sharedMesh;
+            Vector3[] vertices = mesh.vertices;
+            var across = new List<Vector3>(vertices.Length);
+            for (int i = 0; i < vertices.Length; i += 2)
+            {
+                Vector3 half = (vertices[i + 1] - vertices[i]) * .5f;
+                across.Add(-half);
+                across.Add(half);
+            }
+            mesh.SetUVs(0, across);
         }
 
         private void AddMarkings(Transform root, Material paint, Material amber, Material steel, Material concrete)
