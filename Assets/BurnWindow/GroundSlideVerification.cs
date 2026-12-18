@@ -116,6 +116,7 @@ namespace BurnWindow
         private readonly GroundVerificationAsphalt asphalt;
         private readonly GroundTuning stockTuning = new();
         private GroundDriving car;
+        private GroundArcadeVerification arcade;
         private Driver driver;
         private Phase phase;
         private readonly int[] recovered = new int[Drivers.Length];
@@ -155,7 +156,11 @@ namespace BurnWindow
         internal void Step(float dt)
         {
             if (setupIndex == Setups.Length)
+            {
+                if (arcade?.Done != true)
+                    StepArcade(dt);
                 return;
+            }
             if (car == null)
                 StartScenario();
 
@@ -301,16 +306,23 @@ namespace BurnWindow
                 setupIndex++;
             }
 
-            if (setupIndex == Setups.Length)
-            {
-                bool passed = unavailable == 0 && recoveryFailures == 0;
-                if (passed)
-                    Debug.Log("GROUND SLIDE: SMOKE PASS.");
-                else
-                    Debug.LogError($"GROUND SLIDE: SMOKE FAIL, {unavailable} scenarios could not run and {recoveryFailures} recovery requirements failed.");
-                Time.timeScale = 1f;
-                Application.Quit(passed ? 0 : 1);
-            }
+        }
+
+        // Slide recovery is followed by the arcade driving checks: turning, slalom and drift.
+        private void StepArcade(float dt)
+        {
+            arcade ??= new GroundArcadeVerification(pad, asphalt);
+            arcade.Step(dt);
+            if (!arcade.Done)
+                return;
+
+            bool passed = unavailable == 0 && recoveryFailures == 0 && arcade.Failures == 0;
+            if (passed)
+                Debug.Log("GROUND SLIDE: SMOKE PASS.");
+            else
+                Debug.LogError($"GROUND SLIDE: SMOKE FAIL, {unavailable} scenarios could not run, {recoveryFailures} recovery requirements and {arcade.Failures} driving checks failed.");
+            Time.timeScale = 1f;
+            Application.Quit(passed ? 0 : 1);
         }
 
         private void ReportSetup()
