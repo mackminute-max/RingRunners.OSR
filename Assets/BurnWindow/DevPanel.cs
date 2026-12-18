@@ -123,7 +123,7 @@ namespace BurnWindow
         private GroundTuning GroundProfile => MotorcycleSelected ? Settings.MotorcycleHandling : Settings.CarHandling;
         private int GroundOptionsRow => GroundRows.Length + (CanOpenProvingGround ? 2 : 1);
         private int GroundLastRow => MotorcycleSelected ? GroundRows.Length :
-            GroundOptionsRow + (GroundSession.Active?.Player != null ? 3 : 2);
+            GroundOptionsRow + (GroundSession.Active?.Player != null ? 4 : 3);
         private bool AudioSelected => tab is BlackshoreAudioTab or OrbitalAudioTab;
         private bool OrbitalAudioSelected => tab == OrbitalAudioTab;
         private bool OrbitalHandlingSelected => tab == RedMeridianTab;
@@ -343,6 +343,17 @@ namespace BurnWindow
             instance?.GroundSelectionChanged();
         }
 
+        internal static void CycleGroundAssist()
+        {
+            Settings.GroundAssist = Settings.GroundAssist switch
+            {
+                GroundStabilityAssist.Off => GroundStabilityAssist.Low,
+                GroundStabilityAssist.Low => GroundStabilityAssist.High,
+                _ => GroundStabilityAssist.Off
+            };
+            instance?.GroundSelectionChanged();
+        }
+
         private void GroundSelectionChanged()
         {
             dirty = true;
@@ -356,8 +367,9 @@ namespace BurnWindow
             {
                 case 0: CycleGroundPreset(); break;
                 case 1: CycleGroundGravity(); break;
-                case 2: groundTelemetry = !groundTelemetry; break;
-                case 3:
+                case 2: CycleGroundAssist(); break;
+                case 3: groundTelemetry = !groundTelemetry; break;
+                case 4:
                     editorSession = GroundSession.Active;
                     groundEditor = new GroundProfileEditor(editorSession);
                     Toggle();
@@ -812,10 +824,11 @@ namespace BurnWindow
         {
             DrawGroundOption(x, y, 0, $"Handling   /   {GroundHandlingProfile.PresetName(Settings.GroundPreset)}");
             DrawGroundOption(x, y, 1, $"Gravity   /   {GroundSession.GravityName(Settings.GroundGravity)}");
-            Label(new Rect(x, y + 80f, 372f, 22f), "Handling and gravity apply at the next Ground scene load.", 15, Muted);
-            DrawGroundOption(x, y + 30f, 2, groundTelemetry ? "Telemetry ON   /   F4" : "Telemetry OFF   /   F4");
+            DrawGroundOption(x, y, 2, $"Stability assist   /   {Settings.GroundAssist}");
+            Label(new Rect(x, y + 120f, 372f, 22f), "Handling and gravity apply at the next Ground scene load.", 15, Muted);
+            DrawGroundOption(x, y + 30f, 3, groundTelemetry ? "Telemetry ON   /   F4" : "Telemetry OFF   /   F4");
             if (GroundSession.Active?.Player != null)
-                DrawGroundOption(x, y + 30f, 3, "Open live profile editor");
+                DrawGroundOption(x, y + 30f, 4, "Open live profile editor");
         }
 
         private void DrawGroundOption(float x, float y, int option, string label)

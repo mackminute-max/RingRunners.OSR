@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace BurnWindow
 {
@@ -43,15 +44,21 @@ namespace BurnWindow
         public float HighSpeedSteeringLock = 9f;
         public float SteeringLockFadeStartSpeed = 8f;
         public float SteeringLockFadeEndSpeed = 55f;
+        public bool UseGripBasedSteeringLock;
+        public float SteeringLockLateralAcceleration = 9.81f;
+        public float SteeringLockSlipAllowance = 10f;
         public float SteeringInputExponent = 1.25f;
         public float LiftOffYawGain;
         public float LiftOffYawSlipDegrees = 3f;
         public float LiftOffYawMaxTorque = 750f;
         public float LiftOffYawFadeThrottle = .35f;
+        public float HighStabilityYawGain = 420f;
+        public float HighStabilityYawMaxTorque = 1500f;
         public float LowSpeedSteeringRate = 138f;
         public float HighSpeedSteeringRate = 68f;
         public float SteeringRateFadeStartSpeed = 8f;
         public float SteeringRateFadeEndSpeed = 49f;
+        public float SteeringReturnRateMultiplier = 1f;
         public float MinAckermannAngle = .1f;
 
         // Tire force, slip and rolling resistance
@@ -137,6 +144,16 @@ namespace BurnWindow
         public static GroundHandlingProfile Lively() => CreatePreset(2);
         internal GroundHandlingProfile Copy() => (GroundHandlingProfile)MemberwiseClone();
 
+        internal float SteeringLock(float speed)
+        {
+            if (!UseGripBasedSteeringLock)
+                return Mathf.Lerp(LowSpeedSteeringLock, HighSpeedSteeringLock,
+                    Mathf.InverseLerp(SteeringLockFadeStartSpeed, SteeringLockFadeEndSpeed, speed));
+
+            float geometricAngle = Mathf.Atan2(2f * HalfWheelbase * SteeringLockLateralAcceleration, speed * speed) * Mathf.Rad2Deg;
+            return Mathf.Min(LowSpeedSteeringLock, geometricAngle + SteeringLockSlipAllowance);
+        }
+
         internal static readonly (string Name, string[] Fields)[] TuningGroups =
         {
             ("Chassis", new[]
@@ -158,10 +175,12 @@ namespace BurnWindow
             {
                 nameof(LowSpeedSteeringLock), nameof(HighSpeedSteeringLock),
                 nameof(SteeringLockFadeStartSpeed), nameof(SteeringLockFadeEndSpeed),
+                nameof(SteeringLockLateralAcceleration), nameof(SteeringLockSlipAllowance),
                 nameof(SteeringInputExponent), nameof(LowSpeedSteeringRate), nameof(HighSpeedSteeringRate),
-                nameof(SteeringRateFadeStartSpeed), nameof(SteeringRateFadeEndSpeed),
+                nameof(SteeringRateFadeStartSpeed), nameof(SteeringRateFadeEndSpeed), nameof(SteeringReturnRateMultiplier),
                 nameof(MinAckermannAngle), nameof(LiftOffYawGain), nameof(LiftOffYawSlipDegrees),
-                nameof(LiftOffYawMaxTorque), nameof(LiftOffYawFadeThrottle),
+                nameof(LiftOffYawMaxTorque), nameof(LiftOffYawFadeThrottle), nameof(HighStabilityYawGain),
+                nameof(HighStabilityYawMaxTorque),
             }),
             ("Tires", new[]
             {
@@ -202,11 +221,12 @@ namespace BurnWindow
 
         private static readonly (string Name, float Grip, float FrontSlipGain, float RearSlipGain,
             float FrontAntiRoll, float RearAntiRoll, float CenterOfMass, float RollCenter,
-            float RearAero, float Falloff, float ThrottleCurve, float BrakeCurve, float YawGain)[] Presets =
+            float RearAero, float Falloff, float ThrottleCurve, float BrakeCurve, float YawGain,
+            bool GripBasedSteering, float SteeringReturnRate)[] Presets =
         {
-            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f),
-            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, 0f, 1.15f, 1.25f, 210f),
-            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f)
+            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, false, 1f),
+            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, 0f, 1.15f, 1.25f, 210f, true, 1.75f),
+            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f, true, 1.75f)
         };
 
         internal static int PresetIndex(int index) => index >= 0 && index < PresetCount ? index : DefaultPreset;
@@ -236,6 +256,8 @@ namespace BurnWindow
             profile.ThrottleInputExponent = preset.ThrottleCurve;
             profile.BrakeInputExponent = preset.BrakeCurve;
             profile.LiftOffYawGain = preset.YawGain;
+            profile.UseGripBasedSteeringLock = preset.GripBasedSteering;
+            profile.SteeringReturnRateMultiplier = preset.SteeringReturnRate;
             return profile;
         }
     }

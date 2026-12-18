@@ -5,17 +5,16 @@ namespace BurnWindow
     internal sealed class GroundSession
     {
         internal const int EarthGravity = 0;
-        private static readonly (string Name, float Acceleration, float Grip, float AntiRoll,
-            float CenterOfMassDrop, float MaxCenterOfMassY, float RollCenterScale)[] Gravities =
+        private const float EarthAcceleration = 9.81f;
+        private static readonly (string Name, float Acceleration)[] Gravities =
         {
-            ("Earth", 9.81f, 1f, 1f, 0f, float.PositiveInfinity, 1f),
-            ("Titan-tuned", 5f, 1f, 1.55f, .24f, float.PositiveInfinity, .70f),
-            ("Titan", 1.35f, 1.05f, 2f, .42f, -.15f, .45f),
-            ("Offroad balance", 7f, 1f, 1.25f, .12f, float.PositiveInfinity, .90f)
+            ("Earth", EarthAcceleration),
+            ("Titan-tuned", 5f),
+            ("Titan", 1.35f),
+            ("Offroad balance", 7f)
         };
 
         private readonly int preset;
-        private readonly int gravity;
         private GroundHandlingProfile stock;
         private GroundHaptics haptics;
 
@@ -29,13 +28,19 @@ namespace BurnWindow
         internal static float GravityAcceleration(int index) => Gravities[GravityIndex(index)].Acceleration;
         internal static void ApplyGravity(int index) => Physics.gravity = Vector3.down * GravityAcceleration(index);
 
+        internal static void ApplyContactWeight(Rigidbody body, int contacts, int wheelCount)
+        {
+            float missingGravity = EarthAcceleration + Physics.gravity.y;
+            if (missingGravity > 0f && contacts > 0)
+                body.AddForce(Vector3.down * (body.mass * missingGravity * ((float)contacts / wheelCount)));
+        }
+
         internal GroundSession()
         {
             bool verification = TrialVerification.Active;
             preset = verification ? GroundHandlingProfile.CurrentPreset : DevPanel.Settings.GroundPreset;
-            gravity = verification ? EarthGravity : DevPanel.Settings.GroundGravity;
             Active = this;
-            ApplyGravity(gravity);
+            ApplyGravity(verification ? EarthGravity : DevPanel.Settings.GroundGravity);
         }
 
         internal GroundHandlingProfile PlayerProfile(GroundHandlingProfile vehicleProfile)
@@ -82,37 +87,7 @@ namespace BurnWindow
         internal GroundHandlingProfile DefaultProfile() => VehicleProfile(stock);
 
         internal GroundHandlingProfile VehicleProfile(GroundHandlingProfile vehicleProfile) =>
-            WithGravity(GroundHandlingProfile.CreatePreset(preset, vehicleProfile?.Copy()), gravity);
-
-        internal static GroundHandlingProfile WithGravity(GroundHandlingProfile profile, int gravity)
-        {
-            if (gravity == EarthGravity)
-                return profile;
-
-            // Preserve static sag, damping ratio and tire force at the lower normal load.
-            var option = Gravities[gravity];
-            float loadScale = option.Acceleration / Gravities[EarthGravity].Acceleration;
-            float dampingScale = Mathf.Sqrt(loadScale);
-            float gripScale = option.Grip / loadScale;
-            profile.SpringRate *= loadScale;
-            profile.DamperRate *= dampingScale;
-            profile.FrontAntiRollRate *= loadScale * option.AntiRoll;
-            profile.RearAntiRollRate *= loadScale * option.AntiRoll;
-            // Real Titan also caps the height so the taller presets keep braking and cornering support.
-            profile.CenterOfMassY = Mathf.Min(profile.CenterOfMassY - option.CenterOfMassDrop, option.MaxCenterOfMassY);
-            profile.RollCenterHeight *= option.RollCenterScale;
-            profile.FullRollSupportLoad *= loadScale;
-            profile.RollDamper *= dampingScale;
-            profile.ReferenceTireLoad *= loadScale;
-            profile.GripAtReferenceLoad *= gripScale;
-            profile.GripLoadSensitivity *= gripScale;
-            profile.MinLoadGripMultiplier *= gripScale;
-            profile.MaxLoadGripMultiplier *= gripScale;
-            profile.LateralForceScale /= loadScale;
-            profile.Downforce *= loadScale;
-            profile.RearDownforce *= loadScale;
-            return profile;
-        }
+            GroundHandlingProfile.CreatePreset(preset, vehicleProfile?.Copy());
 
         internal void End()
         {

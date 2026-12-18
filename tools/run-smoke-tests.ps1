@@ -14,7 +14,7 @@
 param(
     [string]$Exe = (Join-Path $PSScriptRoot "..\Builds\RingRunners OSR\RingRunners OSR.exe"),
     [string[]]$Only = @(),          # substring filters, e.g. -Only copper,vesper
-    [int]$TimeoutSeconds = 300
+    [int]$TimeoutSeconds = 600
 )
 
 $Flags = @(

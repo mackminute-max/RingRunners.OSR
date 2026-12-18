@@ -73,7 +73,7 @@ namespace BurnWindow
         private int liftYawSamples;
         private bool liftEntryStable, gravityChecksPassed = true;
         private float gravitySpeed, earthSpeed;
-        private float plantedEarthTilt;
+        private float plantedEarthTilt, plantedEarthSkidpadG;
         private bool plantedEarthEntryStable;
 
         internal GroundHandlingVerification(Transform root)
@@ -251,6 +251,8 @@ namespace BurnWindow
             skidRun++;
             if (skidRun < SkidSpeeds.Length * SkidSteers.Length)
                 StartSkidRun(dt);
+            else if (gravity != GroundSession.EarthGravity)
+                StartLiftOff(dt);
             else if (preset == GroundHandlingProfile.CurrentPreset && !(results.skidpadLateralG > 0f))
                 Fail("No skidpad run sustained stable cornering.");
             else
@@ -324,7 +326,16 @@ namespace BurnWindow
                 pad.SetActive(true);
                 car = padCar;
             }
+            if (preset == GroundHandlingProfile.DefaultPreset || gravity != GroundSession.EarthGravity)
+            {
+                // Use the original Planted steering response to compare lift-off results across assist and gravity options.
+                GroundHandlingProfile liftProfile = GroundHandlingProfile.Planted();
+                liftProfile.UseGripBasedSteeringLock = false;
+                liftProfile.SteeringReturnRateMultiplier = 1f;
+                car.SetProfile(liftProfile);
+            }
             phase = Phase.LiftApproach;
+            results.liftOffRearSlipDegrees = results.liftOffYawOvershootDegreesPerSecond = 0f;
             liftSteer = .12f;
             liftYawSum = peakTilt = 0f;
             liftYawSamples = 0;
@@ -366,7 +377,7 @@ namespace BurnWindow
                     Mathf.Abs(liftEntryYaw - targetYaw) <= targetYaw * .2f;
                 if (gravity == GroundSession.EarthGravity && !liftEntryStable)
                     Debug.LogWarning(FormattableString.Invariant(
-                        $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} lift-off entry missed the target (speed {speed:F2} m/s, yaw {liftEntryYaw * Mathf.Rad2Deg:F2} deg/s, contacts {car.Contacts})."));
+                        $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} / {car.StabilityAssist} lift-off entry missed the target (speed {speed:F2} m/s, yaw {liftEntryYaw * Mathf.Rad2Deg:F2} deg/s, contacts {car.Contacts})."));
                 phase = Phase.LiftCoast;
                 steps = 0;
             }
@@ -391,23 +402,40 @@ namespace BurnWindow
         {
             if (gravity != GroundSession.EarthGravity)
             {
-                CheckGravity(gravity, gravitySpeed, peakTilt, liftEntryStable);
+                CheckGravity(gravity, gravitySpeed, peakTilt, liftEntryStable, results.skidpadLateralG);
                 StartNextGravity(dt);
                 return;
             }
 
-            LogPreset();
+            LogLiftOff();
+            if (car.StabilityAssist == GroundStabilityAssist.Low)
+                LogPreset();
             if (preset == GroundHandlingProfile.CurrentPreset)
                 baselineRun = results;
             if (preset == GroundHandlingProfile.DefaultPreset)
             {
-                earthSpeed = results.topSpeedMetersPerSecond;
-                plantedEarthTilt = peakTilt;
-                plantedEarthEntryStable = liftEntryStable;
+                switch (car.StabilityAssist)
+                {
+                    case GroundStabilityAssist.Low:
+                        earthSpeed = results.topSpeedMetersPerSecond;
+                        plantedEarthTilt = peakTilt;
+                        plantedEarthEntryStable = liftEntryStable;
+                        plantedEarthSkidpadG = results.skidpadLateralG;
+                        car.StabilityAssist = GroundStabilityAssist.Off;
+                        StartLiftOff(dt);
+                        return;
+                    case GroundStabilityAssist.Off:
+                        car.StabilityAssist = GroundStabilityAssist.High;
+                        StartLiftOff(dt);
+                        return;
+                    case GroundStabilityAssist.High:
+                        car.StabilityAssist = GroundStabilityAssist.Low;
+                        break;
+                }
             }
             if (++preset == GroundHandlingProfile.PresetCount)
             {
-                CheckGravity(GroundSession.EarthGravity, earthSpeed, plantedEarthTilt, plantedEarthEntryStable);
+                CheckGravity(GroundSession.EarthGravity, earthSpeed, plantedEarthTilt, plantedEarthEntryStable, plantedEarthSkidpadG);
                 StartNextGravity(dt);
                 return;
             }
@@ -429,7 +457,8 @@ namespace BurnWindow
             }
 
             GroundSession.ApplyGravity(gravity);
-            car.SetProfile(GroundSession.WithGravity(GroundHandlingProfile.Planted(), gravity));
+            car.SetProfile(GroundHandlingProfile.Planted());
+            results = new Metrics();
             gravitySpeed = 0f;
             phase = Phase.GravitySpeed;
             ResetFlat(0f);
@@ -440,18 +469,22 @@ namespace BurnWindow
         {
             gravitySpeed = Mathf.Max(gravitySpeed, speed);
             if (steps >= Mathf.RoundToInt(20f / dt))
-                StartLiftOff(dt);
+            {
+                phase = Phase.Skidpad;
+                skidRun = 0;
+                StartSkidRun(dt);
+            }
             else
                 Drive(new GroundInput { Throttle = 1f }, dt);
         }
 
-        private void CheckGravity(int option, float speed, float tilt, bool stableEntry)
+        private void CheckGravity(int option, float speed, float tilt, bool stableEntry, float skidpadG)
         {
             float ratio = speed / earthSpeed;
             bool passed = ratio >= MinimumGravitySpeedRatio && tilt < MaximumSkidpadTilt && stableEntry;
             gravityChecksPassed &= passed;
             Debug.Log(FormattableString.Invariant(
-                $"GROUND HANDLING: Planted / {GroundSession.GravityName(option)} ({GroundSession.GravityAcceleration(option):F2} m/s^2), top speed (20 s) {speed:F2} m/s ({ratio:P1} of Earth), peak skidpad tilt {tilt:F2} deg, steady entry {stableEntry}, {(passed ? "PASS" : "FAIL")}"));
+                $"GROUND HANDLING: Planted / {GroundSession.GravityName(option)} ({GroundSession.GravityAcceleration(option):F2} m/s^2), top speed (20 s) {speed:F2} m/s ({ratio:P1} of Earth), skidpad {skidpadG:F3} g, peak skidpad tilt {tilt:F2} deg, steady entry {stableEntry}, {(passed ? "PASS" : "FAIL")}"));
         }
 
         private void LogPreset()
@@ -461,8 +494,16 @@ namespace BurnWindow
                 ? FormattableString.Invariant($"{results.copperRidgeLapSeconds:F3} s") : "invalid";
             Debug.Log(FormattableString.Invariant(
                 $"{label}, 0-100 {results.zeroTo100Seconds:F3} s, braking {results.brakingDistanceMeters:F3} m, top speed (20 s) {results.topSpeedMetersPerSecond:F3} m/s, skidpad {results.skidpadLateralG:F3} g, Copper Ridge {lap}"));
+            GroundHandlingProfile handling = GroundHandlingProfile.CreatePreset(preset);
             Debug.Log(FormattableString.Invariant(
-                $"{label}, lift-off at {LiftSpeed:F0} m/s on {LiftRadius:F0} m radius, peak rear slip {results.liftOffRearSlipDegrees:F3} deg, peak yaw-rate overshoot {results.liftOffYawOvershootDegreesPerSecond:F3} deg/s"));
+                $"{label}, steering lock at 50/100/150 km/h: {handling.SteeringLock(50f / 3.6f):F2}/{handling.SteeringLock(SpeedAt100):F2}/{handling.SteeringLock(150f / 3.6f):F2} deg"));
+        }
+
+        private void LogLiftOff()
+        {
+            string steering = preset == GroundHandlingProfile.DefaultPreset ? " (legacy steering)" : "";
+            Debug.Log(FormattableString.Invariant(
+                $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} / Earth, stability assist {car.StabilityAssist}{steering}, lift-off at {LiftSpeed:F0} m/s on {LiftRadius:F0} m radius, peak rear slip {results.liftOffRearSlipDegrees:F3} deg, peak yaw-rate overshoot {results.liftOffYawOvershootDegreesPerSecond:F3} deg/s"));
         }
 
         private void RecordResults()

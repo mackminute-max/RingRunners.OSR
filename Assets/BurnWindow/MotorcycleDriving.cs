@@ -109,6 +109,7 @@ namespace BurnWindow
             SampleTire(front, up, forward, Quaternion.AngleAxis(steerAngle, up) * forward);
             SampleTire(rear, up, forward, forward);
             Contacts = (front.Load > 0f ? 1 : 0) + (rear.Load > 0f ? 1 : 0);
+            GroundSession.ApplyContactWeight(Body, Contacts, 2);
             float support = Mathf.Clamp01((front.Load + rear.Load) / 1550f);
             if (Fallen)
             {

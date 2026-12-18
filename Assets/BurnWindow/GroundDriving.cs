@@ -58,6 +58,7 @@ namespace BurnWindow
         internal GroundTelemetry Telemetry { get; private set; }
         internal void EnableTelemetry() => Telemetry = new GroundTelemetry();
         internal GroundHandlingProfile CopyProfile() => profile.Copy();
+        internal GroundStabilityAssist StabilityAssist { get; set; } = GroundStabilityAssist.Low;
         internal bool SampleHaptics { get; set; }
         internal float BrakeLimit { get; private set; }
         internal float PowerSlip { get; private set; }
@@ -134,14 +135,12 @@ namespace BurnWindow
             GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
             input.Throttle = Pedal(input.Throttle, profile.ThrottleInputExponent);
             input.Brake = Pedal(input.Brake, profile.BrakeInputExponent);
-            float lockAngle = Mathf.Lerp(profile.LowSpeedSteeringLock, profile.HighSpeedSteeringLock,
-                Mathf.InverseLerp(profile.SteeringLockFadeStartSpeed, profile.SteeringLockFadeEndSpeed, Speed)) *
-                tuning.Get(GroundChannel.Steering);
+            float lockAngle = profile.SteeringLock(Speed) * tuning.Get(GroundChannel.Steering);
             float response = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), profile.SteeringInputExponent);
             float steerRate = Mathf.Lerp(profile.LowSpeedSteeringRate, profile.HighSpeedSteeringRate,
                 Mathf.InverseLerp(profile.SteeringRateFadeStartSpeed, profile.SteeringRateFadeEndSpeed, Speed)) *
                 tuning.Get(GroundChannel.Response);
-            steering = Mathf.MoveTowards(steering, lockAngle * response, dt * steerRate);
+            MoveSteering(lockAngle * response, dt * steerRate);
             Contacts = 0;
             RearSlip = 0f;
             BrakeLimit = PowerSlip = TireSlip = RoadVibration = 0f;
@@ -153,6 +152,7 @@ namespace BurnWindow
                 if (wheel.Load > 0f)
                     Contacts++;
             }
+            GroundSession.ApplyContactWeight(Body, Contacts, wheels.Length);
 
             float frontTransfer = AntiRoll(wheels[0], wheels[1], profile.FrontAntiRollRate);
             float rearTransfer = AntiRoll(wheels[2], wheels[3], profile.RearAntiRollRate);
@@ -182,8 +182,11 @@ namespace BurnWindow
             float rollSupport = Mathf.Clamp01(Mathf.Min(leftLoad, rightLoad) / profile.FullRollSupportLoad);
             float rollRate = Vector3.Dot(Body.angularVelocity, forward);
             Body.AddTorque(-forward * (rollRate * profile.RollDamper * rollSupport));
-            if (profile.LiftOffYawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
-                StabilizeLiftOff(input.Throttle, signedSpeed, up);
+            GroundStabilityAssist assist = GroundSession.Active?.Player == this ? DevPanel.Settings.GroundAssist : StabilityAssist;
+            bool highAssist = assist == GroundStabilityAssist.High;
+            float yawGain = highAssist ? profile.HighStabilityYawGain : profile.LiftOffYawGain;
+            if (assist != GroundStabilityAssist.Off && yawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
+                StabilizeYaw(input.Throttle, signedSpeed, up, yawGain, highAssist);
             Body.AddForce(-Body.linearVelocity * (profile.LinearDrag + profile.QuadraticDrag * Speed));
             if (Contacts > 1)
             {
@@ -197,7 +200,25 @@ namespace BurnWindow
         private static float Pedal(float travel, float exponent) =>
             exponent == 1f ? travel : Mathf.Pow(Mathf.Clamp01(travel), Mathf.Max(.1f, exponent));
 
-        private void StabilizeLiftOff(float throttle, float speed, Vector3 up)
+        private void MoveSteering(float target, float step)
+        {
+            float returnRate = profile.SteeringReturnRateMultiplier;
+            if (returnRate != 1f && steering != 0f && (target - steering) * steering < 0f)
+            {
+                if (target * steering >= 0f || step * returnRate <= Mathf.Abs(steering))
+                {
+                    steering = Mathf.MoveTowards(steering, target, step * returnRate);
+                    return;
+                }
+
+                // When steering reverses, spend the rest of the step turning in at the normal rate.
+                step -= Mathf.Abs(steering) / returnRate;
+                steering = 0f;
+            }
+            steering = Mathf.MoveTowards(steering, target, step);
+        }
+
+        private void StabilizeYaw(float throttle, float speed, Vector3 up, float gain, bool highAssist)
         {
             float rearAngle = (wheels[2].SlipDegrees + wheels[3].SlipDegrees) * .5f;
             float yawRate = Vector3.Dot(Body.angularVelocity, up);
@@ -206,10 +227,11 @@ namespace BurnWindow
                 return;
 
             float excess = Mathf.Max(0f, Mathf.Abs(rearAngle) - profile.LiftOffYawSlipDegrees);
-            float lift = 1f - Mathf.InverseLerp(0f, profile.LiftOffYawFadeThrottle, throttle);
+            float throttleScale = highAssist ? 1f : 1f - Mathf.InverseLerp(0f, profile.LiftOffYawFadeThrottle, throttle);
             float support = Mathf.InverseLerp(8f, 20f, speed) * Mathf.InverseLerp(0f, .2f, Mathf.Abs(yawRate));
-            float torque = Mathf.Min(excess * profile.LiftOffYawGain, profile.LiftOffYawMaxTorque);
-            Body.AddTorque(up * (Mathf.Sign(rearAngle) * torque * lift * support));
+            float maxTorque = highAssist ? profile.HighStabilityYawMaxTorque : profile.LiftOffYawMaxTorque;
+            float torque = Mathf.Min(excess * gain, maxTorque);
+            Body.AddTorque(up * (Mathf.Sign(rearAngle) * torque * throttleScale * support));
         }
 
         private float Ackermann(float angle, float x)
