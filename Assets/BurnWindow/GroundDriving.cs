@@ -33,6 +33,7 @@ namespace BurnWindow
         private const int GearCount = 6;
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private readonly IGroundSurface course;
+        private readonly GroundTuning tuningOverride;
         private GroundHandlingProfile profile;
         private readonly Transform[] wheelModels;
         private readonly float modelWheelRadius;
@@ -45,7 +46,7 @@ namespace BurnWindow
         private sealed class Wheel
         {
             internal Vector3 Mount, Point, Normal;
-            internal float Length, Load, Surface, Omega, Angle, Steer;
+            internal float Length, Load, Surface, Omega, Angle, Steer, SlipDegrees;
         }
 
         public Rigidbody Body { get; }
@@ -57,11 +58,17 @@ namespace BurnWindow
         internal GroundTelemetry Telemetry { get; private set; }
         internal void EnableTelemetry() => Telemetry = new GroundTelemetry();
         internal GroundHandlingProfile CopyProfile() => profile.Copy();
+        internal bool SampleHaptics { get; set; }
+        internal float BrakeLimit { get; private set; }
+        internal float PowerSlip { get; private set; }
+        internal float TireSlip { get; private set; }
+        internal float RoadVibration { get; private set; }
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
-            Transform[] wheelModels)
+            Transform[] wheelModels, GroundTuning tuningOverride = null)
         {
             this.course = course;
+            this.tuningOverride = tuningOverride;
             this.wheelModels = wheelModels;
             modelWheelRadius = handlingProfile.WheelRadius;
             Body = car.AddComponent<Rigidbody>();
@@ -104,6 +111,7 @@ namespace BurnWindow
             reverse = false;
             EngineRpm = profile.IdleRpm;
             Contacts = 0;
+            BrakeLimit = PowerSlip = TireSlip = RoadVibration = 0f;
             Telemetry?.Reset(Body.linearVelocity);
             foreach (Wheel wheel in wheels)
             {
@@ -123,7 +131,9 @@ namespace BurnWindow
             if (reverse)
                 gear = 0;
 
-            GroundTuning tuning = DevPanel.Settings.CarHandling;
+            GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
+            input.Throttle = Pedal(input.Throttle, profile.ThrottleInputExponent);
+            input.Brake = Pedal(input.Brake, profile.BrakeInputExponent);
             float lockAngle = Mathf.Lerp(profile.LowSpeedSteeringLock, profile.HighSpeedSteeringLock,
                 Mathf.InverseLerp(profile.SteeringLockFadeStartSpeed, profile.SteeringLockFadeEndSpeed, Speed)) *
                 tuning.Get(GroundChannel.Steering);
@@ -134,6 +144,7 @@ namespace BurnWindow
             steering = Mathf.MoveTowards(steering, lockAngle * response, dt * steerRate);
             Contacts = 0;
             RearSlip = 0f;
+            BrakeLimit = PowerSlip = TireSlip = RoadVibration = 0f;
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
@@ -171,6 +182,8 @@ namespace BurnWindow
             float rollSupport = Mathf.Clamp01(Mathf.Min(leftLoad, rightLoad) / profile.FullRollSupportLoad);
             float rollRate = Vector3.Dot(Body.angularVelocity, forward);
             Body.AddTorque(-forward * (rollRate * profile.RollDamper * rollSupport));
+            if (profile.LiftOffYawGain > 0f && Contacts >= 3 && signedSpeed > 0f && !input.Handbrake)
+                StabilizeLiftOff(input.Throttle, signedSpeed, up);
             Body.AddForce(-Body.linearVelocity * (profile.LinearDrag + profile.QuadraticDrag * Speed));
             if (Contacts > 1)
             {
@@ -179,6 +192,24 @@ namespace BurnWindow
                     Body.AddForceAtPosition(-up * (profile.RearDownforce * Speed * Speed),
                         Body.worldCenterOfMass - forward * profile.HalfWheelbase);
             }
+        }
+
+        private static float Pedal(float travel, float exponent) =>
+            exponent == 1f ? travel : Mathf.Pow(Mathf.Clamp01(travel), Mathf.Max(.1f, exponent));
+
+        private void StabilizeLiftOff(float throttle, float speed, Vector3 up)
+        {
+            float rearAngle = (wheels[2].SlipDegrees + wheels[3].SlipDegrees) * .5f;
+            float yawRate = Vector3.Dot(Body.angularVelocity, up);
+            // Excess rear slip in the direction of a spin calls for opposing yaw torque.
+            if (rearAngle * yawRate >= 0f)
+                return;
+
+            float excess = Mathf.Max(0f, Mathf.Abs(rearAngle) - profile.LiftOffYawSlipDegrees);
+            float lift = 1f - Mathf.InverseLerp(0f, profile.LiftOffYawFadeThrottle, throttle);
+            float support = Mathf.InverseLerp(8f, 20f, speed) * Mathf.InverseLerp(0f, .2f, Mathf.Abs(yawRate));
+            float torque = Mathf.Min(excess * profile.LiftOffYawGain, profile.LiftOffYawMaxTorque);
+            Body.AddTorque(up * (Mathf.Sign(rearAngle) * torque * lift * support));
         }
 
         private float Ackermann(float angle, float x)
@@ -236,6 +267,11 @@ namespace BurnWindow
             float vertical = Vector3.Dot(Body.GetPointVelocity(mount), wheel.Normal);
             float spring = profile.SpringRate * (profile.SuspensionTravel - wheel.Length);
             wheel.Load = Mathf.Clamp(spring - profile.DamperRate * vertical, 0f, profile.MaxSuspensionLoad);
+            if (SampleHaptics && wheel.Load > 0f)
+            {
+                float roughness = 1f - Mathf.InverseLerp(.6f, 1.37f, wheel.Surface);
+                RoadVibration = Mathf.Max(RoadVibration, Mathf.Clamp01(.4f * roughness + .3f * Mathf.Abs(vertical)));
+            }
         }
 
         private float AntiRoll(Wheel left, Wheel right, float rate)
@@ -299,6 +335,7 @@ namespace BurnWindow
             float dt, float gripScale)
         {
             Wheel wheel = wheels[index];
+            wheel.SlipDegrees = 0f;
             bool rear = index >= 2;
             float freeOmega = wheel.Omega + drive * dt / profile.WheelInertia;
             freeOmega = Mathf.MoveTowards(freeOmega, 0f, brake * dt / profile.WheelInertia);
@@ -312,12 +349,13 @@ namespace BurnWindow
                 float longitudinal = Vector3.Dot(velocity, heading);
                 float lateral = Vector3.Dot(velocity, side);
                 float slip = Mathf.Atan2(lateral, Mathf.Max(profile.MinSlipAngleSpeed, Mathf.Abs(longitudinal)));
+                wheel.SlipDegrees = slip * Mathf.Rad2Deg;
                 if (Telemetry != null)
-                    Telemetry.SetTire(index, slip * Mathf.Rad2Deg,
+                    Telemetry.SetTire(index, wheel.SlipDegrees,
                         (wheel.Omega * profile.WheelRadius - longitudinal) /
                         Mathf.Max(profile.MinLongitudinalStiffnessSpeed, Mathf.Abs(longitudinal)), load);
                 if (rear)
-                    RearSlip = Mathf.Max(RearSlip, Mathf.Abs(slip * Mathf.Rad2Deg));
+                    RearSlip = Mathf.Max(RearSlip, Mathf.Abs(wheel.SlipDegrees));
 
                 // The longitudinal spring is solved against wheel inertia before applying the shared friction limit.
                 float stiffness = profile.LongitudinalStiffness /
@@ -344,6 +382,8 @@ namespace BurnWindow
                 if (brake > Mathf.Abs(drive))
                     wheel.Omega = Mathf.MoveTowards(wheel.Omega, 0f,
                         brake * dt * profile.ContactBrakeTorqueMultiplier / profile.WheelInertia);
+                if (SampleHaptics && Mathf.Abs(longitudinal) > 3f)
+                    SampleTireFeedback(wheel, longitudinal, drive, brake, utilization);
                 float rolling = Mathf.Clamp(longitudinal * profile.RollingResistance,
                     -load * profile.MaxRollingResistanceLoadFraction, load * profile.MaxRollingResistanceLoadFraction);
                 Body.AddForceAtPosition(wheel.Normal * load + heading * (longitudinalForce - rolling), wheel.Point);
@@ -358,6 +398,19 @@ namespace BurnWindow
 
             wheel.Omega = Mathf.Clamp(wheel.Omega, profile.MinWheelOmega, profile.MaxWheelOmega);
             wheel.Angle = Mathf.Repeat(wheel.Angle + wheel.Omega * dt * Mathf.Rad2Deg, 360f);
+        }
+
+        private void SampleTireFeedback(Wheel wheel, float longitudinal, float drive, float brake, float utilization)
+        {
+            float slip = (wheel.Omega * profile.WheelRadius - longitudinal) / longitudinal;
+            float gripLimit = Mathf.InverseLerp(.9f, 1.15f, utilization);
+            float sliding = Mathf.InverseLerp(.08f, .32f, Mathf.Abs(slip));
+            float lateralSlide = Mathf.InverseLerp(3f, 12f, Mathf.Abs(wheel.SlipDegrees));
+            TireSlip = Mathf.Max(TireSlip, Mathf.Max(sliding, lateralSlide * gripLimit));
+            if (brake > 0f)
+                BrakeLimit = Mathf.Max(BrakeLimit, Mathf.Max(gripLimit, Mathf.InverseLerp(.22f, .7f, -slip)));
+            if (drive * longitudinal > 0f)
+                PowerSlip = Mathf.Max(PowerSlip, Mathf.InverseLerp(.06f, .25f, slip));
         }
 
         public void DrawWheels(Transform[] models)

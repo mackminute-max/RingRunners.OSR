@@ -13,10 +13,14 @@ namespace BurnWindow
         private const string BaselineFlag = "-ground-handling-baseline";
         private const float PaceTolerance = .02f;
         private const float GripTolerance = .03f;
+        private const float LiftSpeed = 35f;
+        private const float LiftRadius = 130f;
+        private const float MinimumGravitySpeedRatio = .8f;
+        private const float MaximumSkidpadTilt = 60f;
         private static readonly float[] SkidSteers = { .35f, .55f, .75f, 1f };
         private static readonly float[] SkidSpeeds = { 12f, 16f, 20f, 24f, 28f };
 
-        private enum Phase { FullThrottle, BrakeApproach, Braking, Skidpad, Lap, Done }
+        private enum Phase { FullThrottle, BrakeApproach, Braking, Skidpad, Lap, GravitySpeed, LiftApproach, LiftCoast, Done }
 
         [Serializable]
         private sealed class Metrics
@@ -26,6 +30,8 @@ namespace BurnWindow
             public float topSpeedMetersPerSecond;
             public float skidpadLateralG;
             public float copperRidgeLapSeconds;
+            public float liftOffRearSlipDegrees;
+            public float liftOffYawOvershootDegreesPerSecond;
         }
 
         private sealed class FlatAsphalt : IGroundSurface
@@ -44,11 +50,17 @@ namespace BurnWindow
             public float Grip(Collider collider) => 1.37f; // Copper Ridge asphalt.
         }
 
-        private readonly Metrics results = new();
+        private Metrics results = new();
+        private Metrics baselineRun;
+        private readonly GroundTuning stockTuning = new();
         private readonly Transform root;
         private readonly GameObject pad;
+        private readonly GroundDriving padCar;
+        private GameObject lapRoot;
         private GroundDriving car;
         private Phase phase;
+        private int preset = GroundHandlingProfile.CurrentPreset;
+        private int gravity = GroundSession.EarthGravity;
         private int steps, skidRun;
         private Vector3 previousPosition, previousVelocity;
         private float lateralSum, lateralSquaredSum;
@@ -57,13 +69,22 @@ namespace BurnWindow
         private GroundCourse course;
         private TimedGates timing;
         private float station;
+        private float liftSteer, liftYawSum, liftEntryYaw, peakTilt;
+        private int liftYawSamples;
+        private bool liftEntryStable, gravityChecksPassed = true;
+        private float gravitySpeed, earthSpeed;
+        private float plantedEarthTilt;
+        private bool plantedEarthEntryStable;
 
         internal GroundHandlingVerification(Transform root)
         {
             this.root = root;
+            GroundSession.ApplyGravity(GroundSession.EarthGravity);
             pad = new GameObject("Handling test asphalt");
             pad.transform.SetParent(root, false);
-            car = (GroundDriving)GroundTimeTrial.CreateVehicle(pad.transform, new FlatAsphalt(pad), false, null).Vehicle;
+            padCar = (GroundDriving)GroundTimeTrial.CreateVehicle(pad.transform, new FlatAsphalt(pad), false, null,
+                profile: GroundHandlingProfile.Current(), tuningOverride: stockTuning).Vehicle;
+            car = padCar;
             ResetFlat(0f);
         }
 
@@ -104,6 +125,13 @@ namespace BurnWindow
                     break;
                 case Phase.Lap:
                     StepLap(position, dt);
+                    break;
+                case Phase.GravitySpeed:
+                    StepGravitySpeed(speed, dt);
+                    break;
+                case Phase.LiftApproach:
+                case Phase.LiftCoast:
+                    StepLiftOff(speed, dt);
                     break;
             }
         }
@@ -223,7 +251,7 @@ namespace BurnWindow
             skidRun++;
             if (skidRun < SkidSpeeds.Length * SkidSteers.Length)
                 StartSkidRun(dt);
-            else if (!(results.skidpadLateralG > 0f))
+            else if (preset == GroundHandlingProfile.CurrentPreset && !(results.skidpadLateralG > 0f))
                 Fail("No skidpad run sustained stable cornering.");
             else
                 StartLap(dt);
@@ -233,10 +261,12 @@ namespace BurnWindow
         {
             phase = Phase.Lap;
             pad.SetActive(false);
-            UnityEngine.Object.Destroy(pad);
-            course = new GroundCourse(root);
+            lapRoot = new GameObject("Handling test Copper Ridge");
+            lapRoot.transform.SetParent(root, false);
+            course = new GroundCourse(lapRoot.transform);
             timing = new TimedGates(course.Gates, allowLapSkip: false);
-            car = (GroundDriving)GroundTimeTrial.CreateVehicle(root, course, false, LapContact).Vehicle;
+            car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
+                profile: GroundHandlingProfile.CreatePreset(preset), tuningOverride: stockTuning).Vehicle;
             station = 8f;
             GroundCourse.Frame start = course.Sample(station);
             car.Reset(start.At(0f, .25f), start.Rotation);
@@ -256,26 +286,188 @@ namespace BurnWindow
             timing.Step(previousPosition, position, dt);
             if (timing.MissedGates > 0 || timing.Collisions > 0)
             {
-                Fail($"Copper Ridge run was invalid at gate {timing.Next} (misses {timing.MissedGates}, collisions {timing.Collisions}).");
+                InvalidLap($"Copper Ridge run was invalid at gate {timing.Next} (misses {timing.MissedGates}, collisions {timing.Collisions}).", dt);
                 return;
             }
             if (timing.Finished)
             {
                 results.copperRidgeLapSeconds = timing.Elapsed;
-                RecordResults();
+                StartLiftOff(dt);
                 return;
             }
             if (steps >= Mathf.RoundToInt(160f / dt))
             {
-                Fail($"Copper Ridge run timed out at gate {timing.Next}.");
+                InvalidLap($"Copper Ridge run timed out at gate {timing.Next}.", dt);
                 return;
             }
             station = course.StationNear(position, station);
             Drive(GroundTimeTrial.Guide(course, car, station, false, 49f), dt);
         }
 
+        private void InvalidLap(string message, float dt)
+        {
+            if (preset == GroundHandlingProfile.CurrentPreset)
+            {
+                Fail(message);
+                return;
+            }
+            Debug.LogWarning($"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} / Earth: {message}");
+            StartLiftOff(dt);
+        }
+
+        private void StartLiftOff(float dt)
+        {
+            if (phase == Phase.Lap)
+            {
+                lapRoot.SetActive(false);
+                UnityEngine.Object.Destroy(lapRoot);
+                pad.SetActive(true);
+                car = padCar;
+            }
+            phase = Phase.LiftApproach;
+            liftSteer = .12f;
+            liftYawSum = peakTilt = 0f;
+            liftYawSamples = 0;
+            ResetFlat(LiftSpeed);
+            DriveLiftApproach(LiftSpeed, dt);
+        }
+
+        private void DriveLiftApproach(float speed, float dt)
+        {
+            float pedal = .30f + (LiftSpeed - speed) * .8f;
+            Drive(new GroundInput
+            {
+                Steer = liftSteer,
+                Throttle = Mathf.Clamp01(pedal),
+                Brake = Mathf.Clamp01(-pedal)
+            }, dt);
+        }
+
+        private void StepLiftOff(float speed, float dt)
+        {
+            float yaw = Vector3.Dot(car.Body.angularVelocity, Vector3.up);
+            peakTilt = Mathf.Max(peakTilt, Vector3.Angle(car.Body.rotation * Vector3.up, Vector3.up));
+            if (phase == Phase.LiftApproach)
+            {
+                float targetYaw = speed / LiftRadius;
+                if (steps >= Mathf.RoundToInt(7f / dt))
+                {
+                    liftYawSum += yaw;
+                    liftYawSamples++;
+                }
+                if (steps < Mathf.RoundToInt(8f / dt))
+                {
+                    liftSteer = Mathf.Clamp(liftSteer + .8f * (targetYaw - yaw) * dt, 0f, .55f);
+                    DriveLiftApproach(speed, dt);
+                    return;
+                }
+                liftEntryYaw = liftYawSum / liftYawSamples;
+                liftEntryStable = Mathf.Abs(speed - LiftSpeed) <= 2f && car.Contacts == 4 &&
+                    Mathf.Abs(liftEntryYaw - targetYaw) <= targetYaw * .2f;
+                if (gravity == GroundSession.EarthGravity && !liftEntryStable)
+                    Debug.LogWarning(FormattableString.Invariant(
+                        $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} lift-off entry missed the target (speed {speed:F2} m/s, yaw {liftEntryYaw * Mathf.Rad2Deg:F2} deg/s, contacts {car.Contacts})."));
+                phase = Phase.LiftCoast;
+                steps = 0;
+            }
+            else
+            {
+                if (gravity == GroundSession.EarthGravity)
+                {
+                    results.liftOffRearSlipDegrees = Mathf.Max(results.liftOffRearSlipDegrees, car.RearSlip);
+                    results.liftOffYawOvershootDegreesPerSecond = Mathf.Max(results.liftOffYawOvershootDegreesPerSecond,
+                        (yaw - liftEntryYaw) * Mathf.Rad2Deg);
+                }
+                if (steps >= Mathf.RoundToInt(2f / dt))
+                {
+                    FinishLiftOff(dt);
+                    return;
+                }
+            }
+            Drive(new GroundInput { Steer = liftSteer }, dt);
+        }
+
+        private void FinishLiftOff(float dt)
+        {
+            if (gravity != GroundSession.EarthGravity)
+            {
+                CheckGravity(gravity, gravitySpeed, peakTilt, liftEntryStable);
+                StartNextGravity(dt);
+                return;
+            }
+
+            LogPreset();
+            if (preset == GroundHandlingProfile.CurrentPreset)
+                baselineRun = results;
+            if (preset == GroundHandlingProfile.DefaultPreset)
+            {
+                earthSpeed = results.topSpeedMetersPerSecond;
+                plantedEarthTilt = peakTilt;
+                plantedEarthEntryStable = liftEntryStable;
+            }
+            if (++preset == GroundHandlingProfile.PresetCount)
+            {
+                CheckGravity(GroundSession.EarthGravity, earthSpeed, plantedEarthTilt, plantedEarthEntryStable);
+                StartNextGravity(dt);
+                return;
+            }
+            results = new Metrics();
+            skidRun = 0;
+            car.SetProfile(GroundHandlingProfile.CreatePreset(preset));
+            phase = Phase.FullThrottle;
+            ResetFlat(0f);
+            Drive(new GroundInput { Throttle = 1f }, dt);
+        }
+
+        private void StartNextGravity(float dt)
+        {
+            if (++gravity == GroundSession.GravityCount)
+            {
+                GroundSession.ApplyGravity(GroundSession.EarthGravity);
+                RecordResults();
+                return;
+            }
+
+            GroundSession.ApplyGravity(gravity);
+            car.SetProfile(GroundSession.WithGravity(GroundHandlingProfile.Planted(), gravity));
+            gravitySpeed = 0f;
+            phase = Phase.GravitySpeed;
+            ResetFlat(0f);
+            Drive(new GroundInput { Throttle = 1f }, dt);
+        }
+
+        private void StepGravitySpeed(float speed, float dt)
+        {
+            gravitySpeed = Mathf.Max(gravitySpeed, speed);
+            if (steps >= Mathf.RoundToInt(20f / dt))
+                StartLiftOff(dt);
+            else
+                Drive(new GroundInput { Throttle = 1f }, dt);
+        }
+
+        private void CheckGravity(int option, float speed, float tilt, bool stableEntry)
+        {
+            float ratio = speed / earthSpeed;
+            bool passed = ratio >= MinimumGravitySpeedRatio && tilt < MaximumSkidpadTilt && stableEntry;
+            gravityChecksPassed &= passed;
+            Debug.Log(FormattableString.Invariant(
+                $"GROUND HANDLING: Planted / {GroundSession.GravityName(option)} ({GroundSession.GravityAcceleration(option):F2} m/s^2), top speed (20 s) {speed:F2} m/s ({ratio:P1} of Earth), peak skidpad tilt {tilt:F2} deg, steady entry {stableEntry}, {(passed ? "PASS" : "FAIL")}"));
+        }
+
+        private void LogPreset()
+        {
+            string label = $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} / Earth";
+            string lap = results.copperRidgeLapSeconds > 0f
+                ? FormattableString.Invariant($"{results.copperRidgeLapSeconds:F3} s") : "invalid";
+            Debug.Log(FormattableString.Invariant(
+                $"{label}, 0-100 {results.zeroTo100Seconds:F3} s, braking {results.brakingDistanceMeters:F3} m, top speed (20 s) {results.topSpeedMetersPerSecond:F3} m/s, skidpad {results.skidpadLateralG:F3} g, Copper Ridge {lap}"));
+            Debug.Log(FormattableString.Invariant(
+                $"{label}, lift-off at {LiftSpeed:F0} m/s on {LiftRadius:F0} m radius, peak rear slip {results.liftOffRearSlipDegrees:F3} deg, peak yaw-rate overshoot {results.liftOffYawOvershootDegreesPerSecond:F3} deg/s"));
+        }
+
         private void RecordResults()
         {
+            results = baselineRun;
             int baselineIndex = Array.IndexOf(TrialVerification.Arguments, BaselineFlag);
             string baselinePath = baselineIndex >= 0 && baselineIndex + 1 < TrialVerification.Arguments.Length
                 ? TrialVerification.Arguments[baselineIndex + 1] : null;
@@ -294,12 +486,6 @@ namespace BurnWindow
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(outputPath, JsonUtility.ToJson(results, true) + "\n");
                 Debug.Log($"GROUND HANDLING: results written to {outputPath}");
-                Debug.Log(FormattableString.Invariant($"GROUND HANDLING: 0-100 km/h time = {results.zeroTo100Seconds:F3} s"));
-                Debug.Log(FormattableString.Invariant($"GROUND HANDLING: 100-0 km/h braking distance = {results.brakingDistanceMeters:F3} m"));
-                Debug.Log(FormattableString.Invariant($"GROUND HANDLING: top speed (20 s) = {results.topSpeedMetersPerSecond:F3} m/s"));
-                Debug.Log(FormattableString.Invariant($"GROUND HANDLING: skidpad lateral g = {results.skidpadLateralG:F3} g"));
-                Debug.Log(FormattableString.Invariant($"GROUND HANDLING: Copper Ridge lap time = {results.copperRidgeLapSeconds:F3} s"));
-
                 if (baselineIndex >= 0)
                 {
                     if (string.IsNullOrWhiteSpace(baselinePath) || baselinePath.StartsWith("-", StringComparison.Ordinal))
@@ -307,12 +493,22 @@ namespace BurnWindow
                         Fail($"{BaselineFlag} requires a file path.");
                         return;
                     }
-                    Metrics baseline = JsonUtility.FromJson<Metrics>(File.ReadAllText(baselinePath));
-                    if (baseline == null || !CompareBaseline(baseline))
+                    var baseline = new Metrics
+                    {
+                        liftOffRearSlipDegrees = -1f,
+                        liftOffYawOvershootDegreesPerSecond = -1f
+                    };
+                    JsonUtility.FromJsonOverwrite(File.ReadAllText(baselinePath), baseline);
+                    if (!CompareBaseline(baseline))
                     {
                         Fail($"Baseline comparison failed for {baselinePath}.");
                         return;
                     }
+                }
+                if (!gravityChecksPassed)
+                {
+                    Fail("A Planted gravity option missed the skidpad or top-speed requirement.");
+                    return;
                 }
                 phase = Phase.Done;
                 Debug.Log(baselineIndex < 0 ? "GROUND HANDLING SMOKE PASS (recorded)" : "GROUND HANDLING SMOKE PASS");
@@ -330,7 +526,25 @@ namespace BurnWindow
             WithinTolerance(nameof(Metrics.brakingDistanceMeters), results.brakingDistanceMeters, baseline.brakingDistanceMeters, PaceTolerance) &
             WithinTolerance(nameof(Metrics.topSpeedMetersPerSecond), results.topSpeedMetersPerSecond, baseline.topSpeedMetersPerSecond, PaceTolerance) &
             WithinTolerance(nameof(Metrics.skidpadLateralG), results.skidpadLateralG, baseline.skidpadLateralG, GripTolerance) &
-            WithinTolerance(nameof(Metrics.copperRidgeLapSeconds), results.copperRidgeLapSeconds, baseline.copperRidgeLapSeconds, PaceTolerance);
+            WithinTolerance(nameof(Metrics.copperRidgeLapSeconds), results.copperRidgeLapSeconds, baseline.copperRidgeLapSeconds, PaceTolerance) &
+            CompareLiftMetric(nameof(Metrics.liftOffRearSlipDegrees), results.liftOffRearSlipDegrees, baseline.liftOffRearSlipDegrees) &
+            CompareLiftMetric(nameof(Metrics.liftOffYawOvershootDegreesPerSecond), results.liftOffYawOvershootDegreesPerSecond,
+                baseline.liftOffYawOvershootDegreesPerSecond);
+
+        private static bool CompareLiftMetric(string name, float actual, float expected)
+        {
+            if (expected == -1f)
+            {
+                Debug.Log($"GROUND HANDLING: baseline has no {name}; metric recorded.");
+                return true;
+            }
+            if (expected >= 0f && !float.IsInfinity(expected) &&
+                Mathf.Abs(actual - expected) <= Mathf.Max(.25f, expected * GripTolerance))
+                return true;
+            Debug.LogError(FormattableString.Invariant(
+                $"GROUND HANDLING: {name} exceeded tolerance (actual {actual:F3}, baseline {expected:F3})."));
+            return false;
+        }
 
         private static bool WithinTolerance(string name, float actual, float expected, float tolerance)
         {

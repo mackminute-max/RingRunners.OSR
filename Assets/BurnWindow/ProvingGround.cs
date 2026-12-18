@@ -37,6 +37,8 @@ namespace BurnWindow
                 Time.timeScale = 6f;
         }
 
+        private void OnDisable() => groundSession?.UpdateHaptics(false);
+
         private void OnDestroy()
         {
             groundSession?.End();
@@ -95,6 +97,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
+            groundSession.UpdateHaptics(!smoke);
             vehicle.DrawWheels(wheels);
             Rigidbody body = vehicle.Body;
             Vector3 direction = Vector3.ProjectOnPlane(body.transform.forward, Vector3.up).normalized;

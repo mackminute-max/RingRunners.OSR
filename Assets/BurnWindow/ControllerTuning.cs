@@ -439,7 +439,7 @@ namespace BurnWindow
 
         [SerializeField] private GroundTuning groundCar = new();
         [SerializeField] private GroundTuning groundMotorcycle = new();
-        [SerializeField] private int groundPreset;
+        [SerializeField] private int groundPreset = GroundHandlingProfile.DefaultPreset;
         [SerializeField] private int groundGravity;
         internal int GroundPreset
         {

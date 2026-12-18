@@ -11,9 +11,7 @@ namespace BurnWindow
 {
     internal sealed class FlightHaptics
     {
-        private Gamepad device;
-        private int reportSize;
-        private byte sequence;
+        private readonly GamepadHaptics device = new();
         private (int Rumble, int Left, int Right) previous;
         private readonly bool orbital;
         private float lastSend = float.NegativeInfinity;
@@ -23,18 +21,13 @@ namespace BurnWindow
         internal void Update(bool active, float thrust)
         {
             Gamepad current = active ? TrialInput.Pad : null;
-            if (current != device)
+            if (current != device.Pad)
             {
                 if (!Stop())
                     return;
-                device = current;
-                if (device == null)
-                    return;
-
-                reportSize = device is DualSenseGamepadHID && !string.IsNullOrEmpty(device.description.capabilities)
-                    ? JsonUtility.FromJson<HID.HIDDeviceDescriptor>(device.description.capabilities).outputReportSize : 0;
+                device.Use(current);
             }
-            if (device == null)
+            if (device.Pad == null)
                 return;
 
             ControllerTuning settings = DevPanel.Settings;
@@ -43,16 +36,16 @@ namespace BurnWindow
             if (!orbital)
                 intensity = Mathf.Round(intensity * 10f) / 10f;
             int rumble = settings.FlightRumble ? Mathf.RoundToInt(intensity * profile.Rumble * 100f) : 0;
-            bool adaptive = settings.AdaptiveTriggers && reportSize >= 48 && reportSize <= 78;
+            bool adaptive = settings.AdaptiveTriggers && device.Adaptive;
             var output = (Rumble: rumble,
-                Left: adaptive ? ResistanceLevel(profile.LeftTrigger) : 0,
-                Right: adaptive ? ResistanceLevel(profile.RightTrigger) : 0);
+                Left: adaptive ? GamepadHaptics.ResistanceLevel(profile.LeftTrigger) : 0,
+                Right: adaptive ? GamepadHaptics.ResistanceLevel(profile.RightTrigger) : 0);
             if (output == previous)
                 return;
             if (rumble > 0 && output.Left == previous.Left && output.Right == previous.Right &&
                 Time.unscaledTime - lastSend < .04f)
                 return;
-            if (Send(output))
+            if (device.Send(output.Rumble * .0012f, output.Rumble * .0007f, output.Left, output.Right))
             {
                 previous = output;
                 lastSend = Time.unscaledTime;
@@ -61,21 +54,46 @@ namespace BurnWindow
 
         internal bool Stop()
         {
-            if (device != null && device.added && previous != default && !Send(default))
+            if (!device.Stop())
                 return false;
-            device = null;
             previous = default;
             return true;
         }
+    }
 
-        private static int ResistanceLevel(float strength) =>
+    // Shared controller output for flight and ground feedback.
+    internal sealed class GamepadHaptics
+    {
+        private int reportSize;
+        private byte sequence;
+        private bool effectsActive;
+        internal Gamepad Pad { get; private set; }
+        internal bool Adaptive => reportSize >= 48 && reportSize <= 78;
+
+        internal void Use(Gamepad pad)
+        {
+            Pad = pad?.added == true ? pad : null;
+            reportSize = Pad is DualSenseGamepadHID && !string.IsNullOrEmpty(Pad.description.capabilities)
+                ? JsonUtility.FromJson<HID.HIDDeviceDescriptor>(Pad.description.capabilities).outputReportSize : 0;
+        }
+
+        internal bool Stop()
+        {
+            if (Pad?.added == true && effectsActive && !Send(0f, 0f, 0, 0))
+                return false;
+            Pad = null;
+            effectsActive = false;
+            return true;
+        }
+
+        internal static int ResistanceLevel(float strength) =>
             strength > 0f ? Mathf.Clamp(Mathf.RoundToInt(strength * 8f), 1, 8) : 0;
 
-        private bool Send((int Rumble, int Left, int Right) output)
+        internal bool Send(float low, float high, int left, int right)
         {
-            float low = output.Rumble * .0012f;
-            float high = output.Rumble * .0007f;
-            if (reportSize >= 48 && reportSize <= 78)
+            if (Pad?.added != true)
+                return false;
+            if (Adaptive)
             {
                 bool bluetooth = reportSize == 78;
                 var report = new DualSenseOutput
@@ -88,8 +106,8 @@ namespace BurnWindow
                     Flags = 0x0f,
                     HighMotor = (byte)Mathf.RoundToInt(high * 255f),
                     LowMotor = (byte)Mathf.RoundToInt(low * 255f),
-                    RightTrigger = TriggerEffect.Create(3, output.Right),
-                    LeftTrigger = TriggerEffect.Create(2, output.Left)
+                    RightTrigger = TriggerEffect.Create(3, right),
+                    LeftTrigger = TriggerEffect.Create(2, left)
                 };
                 if (bluetooth)
                 {
@@ -102,10 +120,13 @@ namespace BurnWindow
                 else
                     report.UsbEffects = effects;
 
-                return device.ExecuteCommand(ref report) >= 0;
+                if (Pad.ExecuteCommand(ref report) < 0)
+                    return false;
             }
+            else
+                Pad.SetMotorSpeeds(low, high);
 
-            device.SetMotorSpeeds(low, high);
+            effectsActive = low > 0f || high > 0f || left > 0 || right > 0;
             return true;
         }
 
