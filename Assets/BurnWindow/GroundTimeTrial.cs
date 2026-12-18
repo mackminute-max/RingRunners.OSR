@@ -645,7 +645,94 @@ namespace BurnWindow
         void IRacePauseActions.RestartRace() => Restart();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 
+        internal const string GroundCarModel = "Ground/Vanden_V720R";
+        private static readonly string[] WheelNames = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
+
+        // Vanden V-720R Club Touring, built by tools/blender/vanden_v720r.py. Its origin is the rigidbody
+        // origin and its wheels sit on the GroundHandlingProfile.Club mounts, so the physics is unchanged.
         private static (Transform, Transform[]) CreateBody(Transform root, Color? paint, float wheelRadius)
+        {
+            var prefab = Resources.Load<GameObject>(GroundCarModel);
+            if (prefab == null)
+                return CreateGreyBox(root, paint, wheelRadius);
+            // The imported root carries Unity's FBX axis conversion, so it hangs under a clean body transform.
+            var shell = new GameObject("V-720R body").transform;
+            shell.SetParent(root, false);
+            Instantiate(prefab, shell, false).name = "V-720R model";
+            var cache = new System.Collections.Generic.Dictionary<string, Material>();
+            foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
+            {
+                Material[] materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    string key = materials[i] != null ? materials[i].name : "";
+                    if (!cache.TryGetValue(key, out Material material))
+                        cache[key] = material = V720RMaterial(key, paint);
+                    materials[i] = material;
+                }
+                renderer.sharedMaterials = materials;
+            }
+            foreach (Collider collider in shell.GetComponentsInChildren<Collider>())
+                Destroy(collider);
+
+            var wheels = new Transform[WheelNames.Length];
+            for (int i = 0; i < WheelNames.Length; i++)
+            {
+                Transform wheel = FindChild(shell, WheelNames[i]);
+                if (wheel == null)
+                {
+                    Destroy(shell.gameObject);
+                    return CreateGreyBox(root, paint, wheelRadius);
+                }
+                // DrawWheels drives the hub's local position and rotation, so the mesh hangs under a clean hub.
+                var hub = new GameObject("Wheel hub").transform;
+                hub.SetParent(shell, false);
+                hub.localPosition = shell.InverseTransformPoint(wheel.position);
+                wheel.SetParent(hub, true);
+                wheels[i] = hub;
+            }
+            return (shell, wheels);
+        }
+
+        private static Transform FindChild(Transform parent, string name)
+        {
+            foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+                if (child.name == name)
+                    return child;
+            return null;
+        }
+
+        private static Material V720RMaterial(string name, Color? paint)
+        {
+            static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out Color c) ? c : Color.magenta;
+            (Color color, float gloss, float metal, Color emission) = name switch
+            {
+                _ when name.StartsWith("V720R_Paint") => (paint ?? Hex("8C202B"), .55f, 0f, Color.black),
+                _ when name.StartsWith("V720R_Livery_Ivory") => (Hex("E3D9C2"), .5f, 0f, Color.black),
+                _ when name.StartsWith("V720R_Livery_Burgundy") => (Hex("8C202B"), .55f, 0f, Color.black),
+                _ when name.StartsWith("V720R_Vent") => (Hex("1E2024"), .5f, .6f, Color.black),
+                _ when name.StartsWith("V720R_Glass") => (Hex("16191D"), .9f, .2f, Color.black),
+                _ when name.StartsWith("V720R_Tire") => (Hex("141516"), .05f, 0f, Color.black),
+                _ when name.StartsWith("V720R_WheelCover") => (Hex("33373C"), .45f, .35f, Color.black),
+                _ when name.StartsWith("V720R_Emblem") => (Hex("C9C3B4"), .6f, .3f, Color.black),
+                _ when name.StartsWith("V720R_Light_White") => (Hex("F4F6FF"), .7f, 0f, new Color(1.6f, 1.6f, 1.7f)),
+                _ when name.StartsWith("V720R_Light_Red") => (Hex("C0140F"), .7f, 0f, new Color(1.8f, .08f, .04f)),
+                _ => (Hex("292D32"), .2f, 0f, Color.black),
+            };
+            Material material = GroundCourse.Material(color);
+            material.name = name;
+            material.SetFloat("_Glossiness", gloss);
+            material.SetFloat("_Metallic", metal);
+            if (emission != Color.black)
+            {
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", emission);
+            }
+            return material;
+        }
+
+        // The CR-04 grey box, kept as a fallback if the model asset is missing.
+        private static (Transform, Transform[]) CreateGreyBox(Transform root, Color? paint, float wheelRadius)
         {
             var shell = new GameObject("CR-04 body").transform;
             shell.SetParent(root, false);
