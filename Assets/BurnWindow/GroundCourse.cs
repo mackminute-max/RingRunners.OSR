@@ -4,11 +4,12 @@ using Object = UnityEngine.Object;
 
 namespace BurnWindow
 {
-    internal sealed class GroundCourse : IGroundSurface
+    internal sealed partial class GroundCourse : IGroundSurface
     {
         internal const string Name = "Copper Ridge Run";
         internal const string Car = "Vanden V-240 Club";
         internal const int CopperRidgeIndex = 0;
+        internal const int RingwardDomeIndex = 3;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
@@ -81,10 +82,11 @@ namespace BurnWindow
                 frames[i] = new Frame(positions[i], Quaternion.LookRotation(tangent) * Quaternion.Euler(0, 0, tilts[i]));
             }
 
-            var road = Material(new Color(.115f, .149f, .15f));
-            var gravel = Material(new Color(.46f, .276f, .19f));
-            var soil = Material(new Color(.48f, .294f, .203f));
-            var paint = Material(new Color(.87f, .83f, .64f));
+            bool dome = Layout.Dome;
+            var road = dome ? Textured("VesperAsphalt", new Color(.105f, .108f, .115f)) : Material(new Color(.115f, .149f, .15f));
+            var gravel = dome ? Textured("VesperConcrete", new Color(.47f, .43f, .40f), 4f) : Material(new Color(.46f, .276f, .19f));
+            var soil = dome ? Textured("VesperConcrete", new Color(.40f, .34f, .30f), 11f) : Material(new Color(.48f, .294f, .203f));
+            var paint = dome ? Glow(new Color(.96f, .93f, .86f), 1.6f) : Material(new Color(.87f, .83f, .64f));
             var amber = Material(new Color(.90f, .50f, .19f));
             var steel = Material(new Color(.18f, .245f, .233f));
             var concrete = Material(new Color(.57f, .47f, .37f));
@@ -116,10 +118,17 @@ namespace BurnWindow
                 float rail = side * Shoulder;
                 Collider wall = Strip(root, "Guardrail", rail, rail, .04f, .98f, steel, true, facingIn: side == -1);
                 wall.sharedMaterial = railContact;
-                Strip(root, "Guardrail reflective cap", rail - .09f, rail + .09f, 1f, 1f, amber, false);
+                // Under the dome the kit barriers stand on this line and the rail is only their collider.
+                if (dome)
+                    wall.GetComponent<MeshRenderer>().enabled = false;
+                else
+                    Strip(root, "Guardrail reflective cap", rail - .09f, rail + .09f, 1f, 1f, amber, false);
             }
 
-            AddMarkings(root, paint, amber, steel, concrete);
+            if (dome)
+                BuildDome(root);
+            else
+                AddMarkings(root, paint, amber, steel, concrete);
 
             signals = new MeshRenderer[Markers][];
             for (int i = 0; i < Markers; i++)
@@ -140,6 +149,12 @@ namespace BurnWindow
                 }
                 if (line)
                     Box(root, "Timing stripe", frame.At(0f, .023f), new Vector3(RoadHalf * 2f, .028f, .54f), frame.Rotation, paint);
+            }
+
+            if (dome)
+            {
+                Camera = LightDome(root);
+                return;
             }
 
             var sun = new GameObject("Copper Ridge sun", typeof(Light));
@@ -332,6 +347,23 @@ namespace BurnWindow
         }
 
         internal static Material Material(Color color) => new(Shader.Find("Standard")) { color = color };
+
+        private static Material Textured(string shader, Color color, float spacing = 7f)
+        {
+            var material = new Material(Resources.Load<Shader>(shader)) { name = shader };
+            material.SetColor("_Base", color);
+            material.SetFloat("_Spacing", spacing);
+            return material;
+        }
+
+        private static Material Glow(Color color, float intensity)
+        {
+            Material material = Material(color * .5f);
+            material.EnableKeyword("_EMISSION");
+            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            material.SetColor("_EmissionColor", color * intensity);
+            return material;
+        }
 
         internal static GameObject Box(Transform parent, string name, Vector3 position, Vector3 dimensions,
             Quaternion rotation, Material material, bool solid = false)
