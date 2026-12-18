@@ -10,6 +10,7 @@ namespace BurnWindow
         internal const string Car = "Vanden V-240 Club";
         internal const int CopperRidgeIndex = 0;
         internal const int RingwardDomeIndex = 3;
+        internal const int KrakenIndex = 2;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
