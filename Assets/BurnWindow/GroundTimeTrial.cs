@@ -70,15 +70,17 @@ namespace BurnWindow
             motorcycle = vehicle as MotorcycleDriving;
             vehicle.Reset(Vector3.zero, Quaternion.identity);
             vehicle.DrawWheels(wheels);
-            if (RaceLaunch.TakeArcadeDifficulty() is ArcadeDifficulty difficulty && !useBike)
+            if (RaceLaunch.TakeArcadeDifficulty() is ArcadeDifficulty difficulty)
             {
                 int[] ids = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
                 rivals = new GroundRival[ids.Length];
                 Vehicle stock = VehicleCatalog.Stock(Discipline.Ground);
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty,
-                        groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()));
-                arcade = new ArcadeRace(timing, rivals, difficulty, course.Closed ? 100f * laps : 150f, ids,
+                        groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()), useBike);
+                // Motorcycles lap more slowly, so they get longer.
+                float timeLimit = course.Closed ? (useBike ? 180f : 100f) * laps : useBike ? 220f : 150f;
+                arcade = new ArcadeRace(timing, rivals, difficulty, timeLimit, ids,
                     GridOffset, simulateContacts: false);
                 // The test circuits pay no career rewards.
                 if (seasonEvent == null && course.Layout.Index == GroundCourse.CopperRidgeIndex)
@@ -428,9 +430,12 @@ namespace BurnWindow
             float angle = Vector3.SignedAngle(flatForward, Vector3.ProjectOnPlane(to, Vector3.up), Vector3.up);
             // Arcade cars corner and brake much harder, and need to see further ahead at their speeds.
             bool arcadeCar = vehicle is GroundDriving { Arcade: true };
-            float cornering = riding ? 3.1f : arcadeCar ? 17f * skill * skill : 8.6f;
-            float braking = riding ? 4.8f : arcadeCar ? 12f * skill : 6.8f;
-            float horizon = arcadeCar ? 260f : 105f;
+            // Less gravity means less grip to plan with.
+            float weight = Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, arcadeCar ? .5f : 1f);
+            float cornering = (riding ? 3.1f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
+            float braking = (riding ? 4.8f : arcadeCar ? 12f : 6.8f) * skill * weight;
+            // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
+            float horizon = arcadeCar || (riding && skill != 1f) ? 260f : 105f;
             for (float ahead = 0f; ahead < horizon; ahead += 8f)
             {
                 Vector3 a = course.Sample(station + ahead).Forward;
@@ -455,7 +460,7 @@ namespace BurnWindow
                 GroundCourse.Frame frame = course.Sample(station);
                 float offset = Mathf.Abs(Vector3.Dot(vehicle.Body.position - frame.Center, frame.Right));
                 float correction = Mathf.Max(Mathf.InverseLerp(1.3f, 4.6f, offset), Mathf.InverseLerp(.32f, .98f, Mathf.Abs(steer)));
-                targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f, targetSpeed), .72f * correction);
+                targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f * skill, targetSpeed), .72f * correction);
             }
             else if (vehicle is GroundDriving car && car.UsesSpeedSensitiveSteeringLock)
             {
