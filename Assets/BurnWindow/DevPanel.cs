@@ -22,7 +22,9 @@ namespace BurnWindow
         private const int CarTab = 6;
         private const int MotorcycleTab = 7;
         private const int OptionsTab = 8;
-        private const int TabCount = 9;
+        private const int VideoTab = 9;
+        private const int TabCount = 10;
+        private const int VideoCloseRow = 7;
         private const int HoverResetRow = 6;
         private const int FuelResetRow = 5;
         private const int FuelExportRow = 6;
@@ -64,7 +66,7 @@ namespace BurnWindow
         };
         private static readonly (int Tab, string Label)[] Tabs =
         {
-            (OptionsTab, "Display"), (0, "Titan Flight"), (RedMeridianTab, "Orbit Flight"),
+            (OptionsTab, "Display"), (VideoTab, "Video"), (0, "Titan Flight"), (RedMeridianTab, "Orbit Flight"),
             (BlackshoreAudioTab, "Titan Audio"), (OrbitalAudioTab, "Orbit Audio"), (FuelTab, "Fuel"),
             (HoverTab, "Antigravity"), (CarTab, "Car"), (MotorcycleTab, "Motorcycle")
         };
@@ -113,6 +115,7 @@ namespace BurnWindow
 
         private bool OptionsSelected => tab == OptionsTab;
         private bool FuelSelected => tab == FuelTab;
+        private bool VideoSelected => tab == VideoTab;
         private bool HoverSelected => tab == HoverTab;
         private bool GroundSelected => tab is CarTab or MotorcycleTab;
         private bool MotorcycleSelected => tab == MotorcycleTab;
@@ -181,6 +184,7 @@ namespace BurnWindow
 
         private void Update()
         {
+            VideoFilters.Attach();
             if (editorSession != GroundSession.Active)
             {
                 groundEditor = null;
@@ -217,7 +221,7 @@ namespace BurnWindow
             int up = Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0;
             int down = Input.GetKeyDown(KeyCode.DownArrow) || pad?.dpad.down.wasPressedThisFrame == true ? 1 : 0;
             int lastRow = OptionsSelected ? (raceActions == null ? CloseRow : ReturnToHubRow) :
-                FuelSelected ? FuelExportRow : HoverSelected ? HoverResetRow :
+                VideoSelected ? VideoCloseRow : FuelSelected ? FuelExportRow : HoverSelected ? HoverResetRow :
                 GroundSelected ? GroundLastRow : ResetRow;
             row = Mathf.Clamp(row + down - up, 0, feedbackSelected ? FeedbackBackRow : lastRow);
 
@@ -246,6 +250,17 @@ namespace BurnWindow
                     Toggle();
                 else if (activate && row >= RestartRaceRow)
                     ChooseRaceAction(row);
+                return;
+            }
+
+            if (VideoSelected)
+            {
+                if (activate && row == VideoCloseRow)
+                    Toggle();
+                else if (row is 0 or 3 or 5 && (activate || left != right))
+                    ToggleVideo(row);
+                else if (row < VideoCloseRow && left != right)
+                    ChangeVideo(row, VideoValue(row) + (right ? 1f : -1f) * (row < 3 ? .25f : .05f));
                 return;
             }
 
@@ -460,6 +475,77 @@ namespace BurnWindow
             else if (index == 4)
                 Settings.FlightRumble = !Settings.FlightRumble;
             dirty = true;
+        }
+
+        private void ToggleVideo(int index)
+        {
+            if (index == 0)
+                Settings.Outline = !Settings.Outline;
+            else if (index == 3)
+                Settings.Painted = !Settings.Painted;
+            else
+                Settings.Crt = !Settings.Crt;
+            dirty = true;
+        }
+
+        private static float VideoValue(int index) => index switch
+        {
+            1 => Settings.VehicleLine,
+            2 => Settings.TrackLine,
+            4 => Settings.PaintedStrength,
+            _ => Settings.CrtStrength
+        };
+
+        private void ChangeVideo(int index, float value)
+        {
+            if (index == 1)
+                Settings.VehicleLine = value;
+            else if (index == 2)
+                Settings.TrackLine = value;
+            else if (index == 4)
+                Settings.PaintedStrength = value;
+            else if (index == 6)
+                Settings.CrtStrength = value;
+            dirty = true;
+        }
+
+        private void DrawVideoControls(float x, float y)
+        {
+            DrawVideoToggle(x, y + 137f, 0, "Comic book outline", Settings.Outline);
+            DrawVideoSlider(x, y + 180f, 1, "Vehicle lines", ControllerTuning.MinimumLine, ControllerTuning.MaximumLine,
+                $"{Settings.VehicleLine:0.00}");
+            DrawVideoSlider(x, y + 217f, 2, "Track lines", ControllerTuning.MinimumLine, ControllerTuning.MaximumLine,
+                $"{Settings.TrackLine:0.00}");
+            DrawVideoToggle(x, y + 270f, 3, "Painted filter", Settings.Painted);
+            DrawVideoSlider(x, y + 313f, 4, "Paint strength", 0f, 1f, $"{Settings.PaintedStrength:P0}");
+            DrawVideoToggle(x, y + 366f, 5, "CRT lines filter", Settings.Crt);
+            DrawVideoSlider(x, y + 409f, 6, "Line strength", 0f, 1f, $"{Settings.CrtStrength:P0}");
+            if (RetroConsole.Button(new Rect(x + 25f, y + 460f, 224f, 35f), "Close and apply", row == VideoCloseRow))
+                Toggle();
+
+            Label(new Rect(x + 635f, y + 137f, 380f, 22f), "Filters change the 3D view only.", 15, Light);
+            Label(new Rect(x + 635f, y + 165f, 380f, 22f), "Race displays stay sharp.", 15, Light);
+            Label(new Rect(x + 635f, y + 193f, 380f, 22f), "Resume to see the picture.", 15, Light);
+            Label(new Rect(x + 25f, y + 510f, 1000f, 22f), saveFailed ? "Settings could not be saved. Close the panel to retry." :
+                TrialInput.Pad == null ? "Arrows to adjust   •   Enter to switch   •   Page Up / Down for tabs" :
+                "D-pad to adjust   •   Cross to switch   •   L1 / R1 for tabs", 14, saveFailed ? Accent : Muted);
+        }
+
+        private void DrawVideoToggle(float x, float y, int index, string text, bool on)
+        {
+            if (RetroConsole.Button(new Rect(x + 25f, y, 400f, 36f), $"{text}    {(on ? "ON" : "OFF")}", row == index))
+            {
+                row = index;
+                ToggleVideo(index);
+            }
+        }
+
+        private void DrawVideoSlider(float x, float y, int index, string label, float min, float max, string display)
+        {
+            float value = VideoValue(index);
+            float next = DrawSlider(new Rect(x + 25f, y, 580f, 34f), index, label, value, min, max, display);
+            if (!Mathf.Approximately(value, next))
+                ChangeVideo(index, next);
         }
 
         private void OpenFeedback()
@@ -697,7 +783,7 @@ namespace BurnWindow
             }
             float panelWidth = 1052f;
             float x = (width - panelWidth) * .5f;
-            float panelHeight = AudioSelected ? 300f + AudioRowCount * 36f : OptionsSelected || FuelSelected || HoverSelected || GroundSelected ? 560f : 632f;
+            float panelHeight = AudioSelected ? 300f + AudioRowCount * 36f : OptionsSelected || VideoSelected || FuelSelected || HoverSelected || GroundSelected ? 560f : 632f;
             float y = (height - panelHeight) * .5f;
             Rect panel = new(x, y, panelWidth, panelHeight);
             RetroConsole.Panel(panel, strong: true);
@@ -706,6 +792,7 @@ namespace BurnWindow
             {
                 OptionsTab => "DISPLAY AND CONTROL LAYOUT",
                 FuelTab => "FUEL TUNING",
+                VideoTab => "PICTURE FILTERS",
                 HoverTab => "ANTIGRAVITY HANDLING",
                 CarTab => "CR-04 HANDLING",
                 MotorcycleTab => "MR-12 HANDLING",
@@ -722,6 +809,13 @@ namespace BurnWindow
             if (OptionsSelected)
             {
                 DrawOptions(x, y);
+                RetroConsole.DrawScanlines(panel);
+                return;
+            }
+
+            if (VideoSelected)
+            {
+                DrawVideoControls(x, y);
                 RetroConsole.DrawScanlines(panel);
                 return;
             }

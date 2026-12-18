@@ -146,6 +146,7 @@ namespace BurnWindow
                 dynamicFriction = .12f, staticFriction = .16f, bounciness = 0f,
                 frictionCombine = PhysicsMaterialCombine.Minimum
             };
+            OutlineVehicle.Mark(body.transform);
             body.AddComponent<GroundContact>().Report = contact;
             if (useBike)
             {

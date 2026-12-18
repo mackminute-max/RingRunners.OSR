@@ -58,6 +58,7 @@ namespace BurnWindow
             }
 
             CreateRearDrive(CraftBreakup.Section(model, "rear drive"), stripe);
+            OutlineVehicle.Mark(model);
             return model;
         }
 

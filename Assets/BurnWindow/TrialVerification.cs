@@ -606,7 +606,8 @@ namespace BurnWindow
             yield return PressButton(pad, GamepadButton.South);
             yield return PressButton(pad, GamepadButton.DpadDown);
             yield return PressButton(pad, GamepadButton.South);
-            yield return PressButton(pad, GamepadButton.RightShoulder);
+            // Past the Video tab to Titan Flight.
+            yield return PressButton(pad, GamepadButton.RightShoulder, 2);
             yield return PressButton(pad, GamepadButton.South);
             yield return PressButton(pad, GamepadButton.DpadDown);
 
