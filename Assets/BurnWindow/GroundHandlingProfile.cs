@@ -245,11 +245,11 @@ namespace BurnWindow
         private static readonly (string Name, float Grip, float FrontSlipGain, float RearSlipGain,
             float FrontAntiRoll, float RearAntiRoll, float CenterOfMass, float RollCenter,
             float RearAero, float Falloff, float ThrottleCurve, float BrakeCurve, float YawGain,
-            float SteeringReturnRate)[] Presets =
+            float SteeringReturnRate, float Power)[] Presets =
         {
-            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f),
-            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, .12f, 1.15f, 1.25f, 210f, 1.15f),
-            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f, 1.15f)
+            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f, 1f),
+            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, .12f, 1f, 1.25f, 210f, 1.15f, 1.32f),
+            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1f, 1.25f, 0f, 1.15f, 1.32f)
         };
 
         internal static int PresetIndex(int index) => index >= 0 && index < PresetCount ? index : DefaultPreset;
@@ -284,6 +284,7 @@ namespace BurnWindow
             profile.UseSlideRecoveryTuning = true;
             profile.SteeringInputExponent = 1.58f;
             profile.SteeringReturnRateMultiplier = preset.SteeringReturnRate;
+            profile.DriveTorquePerWheelMultiplier *= preset.Power;
             return profile;
         }
     }

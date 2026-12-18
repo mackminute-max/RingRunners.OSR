@@ -566,7 +566,7 @@ namespace BurnWindow
             Vector3 look = aim + heading * 9f - camera.transform.position;
             camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView,
-                DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(67f, 76f, vehicle.Speed / 69f), blend);
+                DevPanel.Settings.ReducedEffects ? 67f : Mathf.Lerp(66f, 90f, Mathf.Pow(Mathf.Clamp01(vehicle.Speed / 55f), .8f)), blend);
             snapCamera = false;
         }
 

@@ -32,6 +32,9 @@ namespace BurnWindow
     {
         private const int GearCount = 6;
         private const float DirectionChangeSpeed = .18f;
+        // Triggers rarely rest at exactly zero, and a braked car can creep, so gear changes need some slack.
+        private const float PedalDeadzone = .05f;
+        private const float GearChangeSpeed = 1.2f;
         private const float ExtraLockResponseStart = .24f;
         private const float HandbrakeReleaseSeconds = .14f;
         private readonly RaycastHit[] hits = new RaycastHit[16];
@@ -224,13 +227,15 @@ namespace BurnWindow
             }
 
             // Throttle and brake carry the forward and reverse pedal travel until the gear is resolved.
-            float forwardPedal = input.Throttle;
-            float reversePedal = input.Brake;
-            if (Contacts >= 2 && Speed <= DirectionChangeSpeed && !input.Handbrake)
+            float forwardPedal = input.Throttle > PedalDeadzone ? input.Throttle : 0f;
+            float reversePedal = input.Brake > PedalDeadzone ? input.Brake : 0f;
+            if (Contacts >= 2 && !input.Handbrake)
             {
-                if (reversePedal > 0f && forwardPedal == 0f)
+                // Reverse needs the car stopped. Going forward again only needs L2 released and the
+                // backward roll almost braked off.
+                if (reversePedal > 0f && forwardPedal == 0f && Mathf.Abs(signedSpeed) <= DirectionChangeSpeed)
                     reverse = true;
-                else if (forwardPedal > 0f && reversePedal == 0f)
+                else if (forwardPedal > 0f && reversePedal == 0f && signedSpeed >= -GearChangeSpeed)
                     reverse = false;
             }
 
