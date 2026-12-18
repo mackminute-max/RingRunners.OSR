@@ -42,7 +42,7 @@ namespace BurnWindow
                     nameof(GroundHandlingProfile.CenterOfMassY) => (-.30f, 1.08f, .02f),
                     nameof(GroundHandlingProfile.LiftOffYawGain) => (0f, 600f, 15f),
                     nameof(GroundHandlingProfile.RearDownforce) => (0f, .40f, .01f),
-                    nameof(GroundHandlingProfile.LateralSlipFalloff) => (0f, .35f, .01f),
+                    nameof(GroundHandlingProfile.LateralSlipFalloff) or nameof(GroundHandlingProfile.RearLateralSlipFalloff) => (0f, .35f, .01f),
                     nameof(GroundHandlingProfile.MinContactNormalDot) or nameof(GroundHandlingProfile.MaxAntiRollLoadFraction) => (0f, 1f, .025f),
                     nameof(GroundHandlingProfile.SpringRate) or nameof(GroundHandlingProfile.Downforce) or
                     nameof(GroundHandlingProfile.FullRollSupportLoad) or nameof(GroundHandlingProfile.ReferenceTireLoad)
@@ -180,6 +180,7 @@ namespace BurnWindow
             p.ResetSuspensionLength <= p.SuspensionTravel && p.MinLoadGripMultiplier <= p.MaxLoadGripMultiplier &&
             p.LateralSlipFalloffStartDegrees < p.LateralSlipFalloffEndDegrees &&
             p.SteeringLockFadeStartSpeed < p.SteeringLockFadeEndSpeed && p.SteeringRateFadeStartSpeed < p.SteeringRateFadeEndSpeed &&
+            (!p.UseSteeringLockTable || (p.SteeringLockAt50Kph >= p.SteeringLockAt100Kph && p.SteeringLockAt100Kph >= p.SteeringLockAt150Kph)) &&
             p.IdleRpm < p.MaxEngineRpm && p.DownshiftRpm < p.UpshiftRpm &&
             p.TorqueRiseStartRpm < p.TorqueRiseEndRpm && p.TorqueFalloffStartRpm < p.TorqueFalloffEndRpm &&
             p.ForwardTorqueRiseStartRpm < p.ForwardTorqueRiseEndRpm &&

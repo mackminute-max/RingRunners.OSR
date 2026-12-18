@@ -314,7 +314,9 @@ namespace BurnWindow
             {
                 // Use the original Planted steering response to compare lift-off results across assist and gravity options.
                 GroundHandlingProfile liftProfile = GroundHandlingProfile.Planted();
+                liftProfile.UseSteeringLockTable = false;
                 liftProfile.UseGripBasedSteeringLock = false;
+                liftProfile.SteeringInputExponent = GroundHandlingProfile.Current().SteeringInputExponent;
                 liftProfile.SteeringReturnRateMultiplier = 1f;
                 car.SetProfile(liftProfile);
             }

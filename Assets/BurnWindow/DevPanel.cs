@@ -1003,7 +1003,7 @@ namespace BurnWindow
                 Label(new Rect(cx, cy + 73, 506, 22), bike ? "R1            Rear brake          Space" :
                     "R1            Handbrake           Space", 14, Light);
                 Label(new Rect(cx, cy + 95, 506, 22), bike ? "Right stick   Tuck / sit back     Up / Down" :
-                    proving ? "L1            Reverse             Q" : "L1            Reverse             R", 14, Light);
+                    "L2 / S reverses at rest. R2 / W brakes in reverse.", 14, Light);
                 if (proving)
                     Label(new Rect(cx, cy + 117, 506, 22), "              Reset to start      R", 14, Light);
             }

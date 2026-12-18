@@ -47,6 +47,10 @@ namespace BurnWindow
         public bool UseGripBasedSteeringLock;
         public float SteeringLockLateralAcceleration = 9.81f;
         public float SteeringLockSlipAllowance = 10f;
+        public bool UseSteeringLockTable;
+        public float SteeringLockAt50Kph = 24f;
+        public float SteeringLockAt100Kph = 17f;
+        public float SteeringLockAt150Kph = 14f;
         public float SteeringInputExponent = 1.25f;
         public float LiftOffYawGain;
         public float LiftOffYawSlipDegrees = 3f;
@@ -76,6 +80,8 @@ namespace BurnWindow
         public float LateralSlipFalloff;
         public float LateralSlipFalloffStartDegrees = 9f;
         public float LateralSlipFalloffEndDegrees = 25f;
+        public bool UseSlideRecoveryTuning;
+        public float RearLateralSlipFalloff = .04f;
         public float RollingResistance = 11f;
         public float MaxRollingResistanceLoadFraction = .022f;
         public float AirborneWheelDamping = .6f;
@@ -107,7 +113,6 @@ namespace BurnWindow
         public float ShiftTorqueMultiplier = .30f;
         public float UpshiftRpm = 6550f;
         public float DownshiftRpm = 3150f;
-        public float ReverseEngageSpeed = 1.2f;
         public float ForwardReengageSpeed = .8f;
         public float DriveTorquePerWheelMultiplier = .44f;
         public float ThrottleInputExponent = 1f;
@@ -146,6 +151,22 @@ namespace BurnWindow
 
         internal float SteeringLock(float speed)
         {
+            if (UseSteeringLockTable)
+            {
+                float kph = speed * 3.6f;
+                float maxLock;
+                if (kph <= 50f)
+                {
+                    float start = Mathf.Min(SteeringLockFadeStartSpeed * 3.6f, 49f);
+                    maxLock = Mathf.Lerp(LowSpeedSteeringLock, SteeringLockAt50Kph, Mathf.InverseLerp(start, 50f, kph));
+                }
+                else if (kph <= 100f)
+                    maxLock = Mathf.Lerp(SteeringLockAt50Kph, SteeringLockAt100Kph, Mathf.InverseLerp(50f, 100f, kph));
+                else
+                    maxLock = Mathf.Lerp(SteeringLockAt100Kph, SteeringLockAt150Kph, Mathf.InverseLerp(100f, 150f, kph));
+                return Mathf.Min(LowSpeedSteeringLock, maxLock);
+            }
+
             if (!UseGripBasedSteeringLock)
                 return Mathf.Lerp(LowSpeedSteeringLock, HighSpeedSteeringLock,
                     Mathf.InverseLerp(SteeringLockFadeStartSpeed, SteeringLockFadeEndSpeed, speed));
@@ -176,6 +197,7 @@ namespace BurnWindow
                 nameof(LowSpeedSteeringLock), nameof(HighSpeedSteeringLock),
                 nameof(SteeringLockFadeStartSpeed), nameof(SteeringLockFadeEndSpeed),
                 nameof(SteeringLockLateralAcceleration), nameof(SteeringLockSlipAllowance),
+                nameof(SteeringLockAt50Kph), nameof(SteeringLockAt100Kph), nameof(SteeringLockAt150Kph),
                 nameof(SteeringInputExponent), nameof(LowSpeedSteeringRate), nameof(HighSpeedSteeringRate),
                 nameof(SteeringRateFadeStartSpeed), nameof(SteeringRateFadeEndSpeed), nameof(SteeringReturnRateMultiplier),
                 nameof(MinAckermannAngle), nameof(LiftOffYawGain), nameof(LiftOffYawSlipDegrees),
@@ -188,7 +210,8 @@ namespace BurnWindow
                 nameof(MinLongitudinalStiffnessSpeed), nameof(FrontLateralSlipGain),
                 nameof(RearLateralSlipGain), nameof(LateralForceScale), nameof(ReferenceTireLoad),
                 nameof(GripAtReferenceLoad), nameof(GripLoadSensitivity), nameof(MinLoadGripMultiplier),
-                nameof(MaxLoadGripMultiplier), nameof(LateralSlipFalloff), nameof(LateralSlipFalloffStartDegrees),
+                nameof(MaxLoadGripMultiplier), nameof(LateralSlipFalloff), nameof(RearLateralSlipFalloff),
+                nameof(LateralSlipFalloffStartDegrees),
                 nameof(LateralSlipFalloffEndDegrees), nameof(RollingResistance),
                 nameof(MaxRollingResistanceLoadFraction), nameof(AirborneWheelDamping), nameof(MinWheelOmega),
                 nameof(MaxWheelOmega),
@@ -207,7 +230,7 @@ namespace BurnWindow
                 nameof(FirstGearRatio), nameof(SecondGearRatio), nameof(ThirdGearRatio),
                 nameof(FourthGearRatio), nameof(FifthGearRatio), nameof(SixthGearRatio),
                 nameof(ReverseGearRatio), nameof(FinalDrive), nameof(ShiftTime), nameof(ShiftTorqueMultiplier),
-                nameof(UpshiftRpm), nameof(DownshiftRpm), nameof(ReverseEngageSpeed),
+                nameof(UpshiftRpm), nameof(DownshiftRpm),
                 nameof(ForwardReengageSpeed), nameof(DriveTorquePerWheelMultiplier), nameof(ThrottleInputExponent), nameof(IdleRpm),
                 nameof(UncoupledBaseRpm), nameof(UncoupledThrottleRpm), nameof(MaxEngineRpm),
                 nameof(LowRpmTorque), nameof(PeakTorque), nameof(TorqueRiseStartRpm), nameof(TorqueRiseEndRpm),
@@ -222,11 +245,11 @@ namespace BurnWindow
         private static readonly (string Name, float Grip, float FrontSlipGain, float RearSlipGain,
             float FrontAntiRoll, float RearAntiRoll, float CenterOfMass, float RollCenter,
             float RearAero, float Falloff, float ThrottleCurve, float BrakeCurve, float YawGain,
-            bool GripBasedSteering, float SteeringReturnRate)[] Presets =
+            float SteeringReturnRate)[] Presets =
         {
-            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, false, 1f),
-            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, 0f, 1.15f, 1.25f, 210f, true, 1.75f),
-            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f, true, 1.75f)
+            ("Current", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f),
+            ("Planted", 1.09f, .95f, 1.15f, 1.18f, 1.02f, .72f, 1f, .10f, .12f, 1.15f, 1.25f, 210f, 1.15f),
+            ("Lively", .95f, 1.08f, 1.08f, .89f, .89f, 1.10f, .93f, 0f, .12f, 1.15f, 1.25f, 0f, 1.15f)
         };
 
         internal static int PresetIndex(int index) => index >= 0 && index < PresetCount ? index : DefaultPreset;
@@ -253,10 +276,13 @@ namespace BurnWindow
             profile.RollCenterHeight *= preset.RollCenter;
             profile.RearDownforce = profile.Downforce * preset.RearAero;
             profile.LateralSlipFalloff = preset.Falloff;
+            profile.LateralSlipFalloffEndDegrees = 42f;
             profile.ThrottleInputExponent = preset.ThrottleCurve;
             profile.BrakeInputExponent = preset.BrakeCurve;
             profile.LiftOffYawGain = preset.YawGain;
-            profile.UseGripBasedSteeringLock = preset.GripBasedSteering;
+            profile.UseSteeringLockTable = true;
+            profile.UseSlideRecoveryTuning = true;
+            profile.SteeringInputExponent = 1.58f;
             profile.SteeringReturnRateMultiplier = preset.SteeringReturnRate;
             return profile;
         }

@@ -61,7 +61,7 @@ namespace BurnWindow
             }
             if (Input.GetKeyDown(KeyCode.R))
                 ResetToStart();
-            input = GroundTimeTrial.ReadControls(false, KeyCode.Q);
+            input = GroundTimeTrial.ReadControls(false);
         }
 
         private void FixedUpdate()

@@ -25,18 +25,18 @@ namespace BurnWindow
             ControllerTuning settings = DevPanel.Settings;
             FlightFeedbackTuning tuning = settings.TitanFeedback;
             float now = Time.unscaledTime;
-            float speed = Mathf.InverseLerp(0f, 32f, car.Speed);
-            float rpm = Mathf.InverseLerp(1000f, 6500f, car.EngineRpm);
             float rumble = settings.FlightRumble ? tuning.Rumble : 0f;
-            int low = Percent(rumble * (.12f * rpm + speed * (.07f + car.RoadVibration * .52f)));
-            int high = Percent(rumble * car.TireSlip * .85f);
+            int low = Percent(rumble * (car.AccelerationVibration * .16f + car.BrakingVibration * .11f + car.RoadVibration * .13f));
+            int high = Percent(rumble * (car.BrakingVibration * .10f + car.RoadVibration * .23f));
 
             int left = 0;
             int right = 0;
             if (settings.AdaptiveTriggers && device.Adaptive)
             {
-                float brake = device.Pad.leftTrigger.ReadValue();
-                float throttle = device.Pad.rightTrigger.ReadValue();
+                float forward = device.Pad.rightTrigger.ReadValue();
+                float backward = device.Pad.leftTrigger.ReadValue();
+                float brake = car.Reversing ? forward : backward;
+                float throttle = car.Reversing ? backward : forward;
                 bool limit = brake > .05f && car.BrakeLimit > .45f;
                 if (limit && !atBrakeLimit)
                     brakePulseUntil = now + .24f;
@@ -44,10 +44,11 @@ namespace BurnWindow
                 if (brake <= .05f)
                     brakePulseUntil = 0f;
 
-                float pulse = brake > .05f && (limit || now < brakePulseUntil) && Pulse(now, 8f) ? .35f : 0f;
-                left = GamepadHaptics.ResistanceLevel(tuning.LeftTrigger * Mathf.Clamp01(brake * .68f + pulse));
-                float texture = Pulse(now, 10f) ? car.PowerSlip : car.PowerSlip * .2f;
-                right = GamepadHaptics.ResistanceLevel(tuning.RightTrigger * throttle * texture);
+                float pulse = brake > .05f && (limit || now < brakePulseUntil) && Pulse(now, 8f) ? .16f : 0f;
+                float brakeEffect = brake * .32f + pulse;
+                float driveEffect = .34f * throttle * car.PowerSlip * (Pulse(now, 10f) ? 1f : .2f);
+                left = GamepadHaptics.ResistanceLevel(tuning.LeftTrigger * (car.Reversing ? driveEffect : brakeEffect));
+                right = GamepadHaptics.ResistanceLevel(tuning.RightTrigger * (car.Reversing ? brakeEffect : driveEffect));
             }
             else
             {
@@ -59,7 +60,7 @@ namespace BurnWindow
             if (output == previous)
                 return;
             bool clearing = (low == 0 && high == 0 && (previous.Low != 0 || previous.High != 0)) ||
-                (left == 0 && right == 0 && (previous.Left != 0 || previous.Right != 0));
+                (left == 0 && previous.Left != 0) || (right == 0 && previous.Right != 0);
             if (!clearing && now - lastSend < .025f)
                 return;
             if (device.Send(low * .01f, high * .01f, left, right))

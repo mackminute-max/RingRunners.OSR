@@ -237,7 +237,7 @@ namespace BurnWindow
                 Launch();
         }
 
-        internal static GroundInput ReadControls(bool riding, KeyCode reverseKey = KeyCode.R)
+        internal static GroundInput ReadControls(bool riding)
         {
             var pad = TrialInput.Pad;
             float keyboard = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
@@ -251,7 +251,7 @@ namespace BurnWindow
                 Throttle = Input.GetKey(KeyCode.W) ? 1f : pad?.rightTrigger.ReadValue() ?? 0f,
                 Brake = Input.GetKey(KeyCode.S) ? 1f : pad?.leftTrigger.ReadValue() ?? 0f,
                 Handbrake = Input.GetKey(KeyCode.Space) || pad?.rightShoulder.isPressed == true,
-                Reverse = !riding && (Input.GetKey(reverseKey) || pad?.leftShoulder.isPressed == true),
+                DirectionPedals = !riding,
                 RiderWeight = riding ? TrialInput.Blend(pitchKeys,
                     GroundAxis(pad?.rightStick.y.ReadUnprocessedValue() ?? 0f, tuning.Get(GroundChannel.WeightDeadzone))) : 0f
             };
@@ -433,7 +433,7 @@ namespace BurnWindow
                 float correction = Mathf.Max(Mathf.InverseLerp(1.3f, 4.6f, offset), Mathf.InverseLerp(.32f, .98f, Mathf.Abs(steer)));
                 targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f, targetSpeed), .72f * correction);
             }
-            else if (vehicle is GroundDriving car && car.UsesGripBasedSteeringLock)
+            else if (vehicle is GroundDriving car && car.UsesSpeedSensitiveSteeringLock)
             {
                 // Preserve the guide's wheel-angle request as available lock changes with speed.
                 float angleRequest = GuideSteeringReference.SteeringLock(car.Speed) *

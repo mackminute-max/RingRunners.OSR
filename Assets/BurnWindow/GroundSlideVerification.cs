@@ -39,12 +39,14 @@ namespace BurnWindow
             ("sloppy", .3f, 1f / 15f, .02f, 10f)
         };
 
-        private static readonly (Func<GroundHandlingProfile> Profile, string Name, GroundStabilityAssist Assist)[] Setups =
+        // Recovery minimums follow the driver order above. The 45 m/s flick is optional for both drivers.
+        private static readonly (Func<GroundHandlingProfile> Profile, string Name, GroundStabilityAssist Assist,
+            int[] MinimumRecoveries, float RequiredRecoverySpeed)[] Setups =
         {
-            (GroundHandlingProfile.Current, "Current", GroundStabilityAssist.Low),
-            (GroundHandlingProfile.Planted, "Planted", GroundStabilityAssist.Low),
-            (GroundHandlingProfile.Planted, "Planted", GroundStabilityAssist.Off),
-            (GroundHandlingProfile.Lively, "Lively", GroundStabilityAssist.Low)
+            (GroundHandlingProfile.Current, "Current", GroundStabilityAssist.Low, null, 0f),
+            (GroundHandlingProfile.Planted, "Planted", GroundStabilityAssist.Low, new[] { 8, 7 }, 35f),
+            (GroundHandlingProfile.Planted, "Planted", GroundStabilityAssist.Off, null, 0f),
+            (GroundHandlingProfile.Lively, "Lively", GroundStabilityAssist.Low, null, 0f)
         };
 
         private readonly struct Motion
@@ -118,7 +120,7 @@ namespace BurnWindow
         private Phase phase;
         private readonly int[] recovered = new int[Drivers.Length];
         private readonly float?[] recoverableSlip = new float?[Drivers.Length];
-        private int setupIndex, scenarioIndex, driverIndex, unavailable;
+        private int setupIndex, scenarioIndex, driverIndex, unavailable, recoveryFailures;
         private float setupElapsed, cornerElapsed, slideElapsed, recoveryElapsed, cornerSteer, inducedSlip, peakSlip;
         private float? stableSince, powerSlideStarted;
         private Motion entry;
@@ -268,6 +270,11 @@ namespace BurnWindow
                 FormattableString.Invariant($"no sustained stability within {RecoverySeconds:F1} s of recovery");
             Debug.Log(FormattableString.Invariant(
                 $"GROUND SLIDE: {SetupName} / {ScenarioName}, {outcome}, induced slip {inducedSlip:F1} deg, peak slip {peakSlip:F1} deg, {stability}, entry {entry.Speed:F1} m/s at {entry.Yaw:F1} deg/s yaw."));
+            if (!caught && Scenarios[scenarioIndex].Speed == Setups[setupIndex].RequiredRecoverySpeed)
+            {
+                recoveryFailures++;
+                Debug.LogError($"GROUND SLIDE: {SetupName} / {ScenarioName} must recover.");
+            }
             NextScenario();
         }
 
@@ -296,10 +303,13 @@ namespace BurnWindow
 
             if (setupIndex == Setups.Length)
             {
-                Debug.Log(unavailable == 0 ? "GROUND SLIDE: SMOKE PASS." :
-                    $"GROUND SLIDE: SMOKE FAIL, {unavailable} scenarios could not run.");
+                bool passed = unavailable == 0 && recoveryFailures == 0;
+                if (passed)
+                    Debug.Log("GROUND SLIDE: SMOKE PASS.");
+                else
+                    Debug.LogError($"GROUND SLIDE: SMOKE FAIL, {unavailable} scenarios could not run and {recoveryFailures} recovery requirements failed.");
                 Time.timeScale = 1f;
-                Application.Quit(unavailable == 0 ? 0 : 1);
+                Application.Quit(passed ? 0 : 1);
             }
         }
 
@@ -315,9 +325,15 @@ namespace BurnWindow
             }
 
             Debug.Log($"GROUND SLIDE: {SetupName}, recovered {total} of {Scenarios.Length * Drivers.Length}, recoverable-slip limit {SlipLimit(maxSlip)}.");
+            int[] minimums = Setups[setupIndex].MinimumRecoveries;
             for (int i = 0; i < Drivers.Length; i++)
             {
                 Debug.Log($"GROUND SLIDE: {SetupName} / {Drivers[i].Name}, recovered {recovered[i]} of {Scenarios.Length}, recoverable-slip limit {SlipLimit(recoverableSlip[i])}.");
+                if (minimums != null && recovered[i] < minimums[i])
+                {
+                    recoveryFailures++;
+                    Debug.LogError($"GROUND SLIDE: {SetupName} / {Drivers[i].Name} must recover at least {minimums[i]} of {Scenarios.Length}.");
+                }
                 recovered[i] = 0;
                 recoverableSlip[i] = null;
             }

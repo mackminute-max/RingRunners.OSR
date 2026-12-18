@@ -16,6 +16,7 @@ namespace BurnWindow
         private Vector2 accelerationG;
         private float sampleClock, speedKph;
         private int nextSample, sampleCount;
+        internal float LongitudinalG => accelerationG.y;
 
         internal void Reset(Vector3 velocity)
         {
