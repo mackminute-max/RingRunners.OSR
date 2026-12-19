@@ -179,6 +179,7 @@ namespace BurnWindow
 
         internal static void Draw(MotorcycleDriving bike, Transform[] hubs)
         {
+            bike.PrepareDraw();
             if (bike.Body.TryGetComponent(out MotorcycleRig rig))
             {
                 rig.Draw(bike);
@@ -342,6 +343,7 @@ namespace BurnWindow
             }
             // Hubs ride at the suspension length. They may droop a little past the model's rest and rise through
             // the whole travel, so a hard landing or braking never draws a tyre into the road.
+            Shell.localPosition = Shell.parent.InverseTransformDirection(Vector3.down * bike.ShellSink);
             float mount = MotorcycleDriving.MountY;
             FrontHub.localPosition = new Vector3(frontRest.x,
                 Mathf.Clamp(mount - bike.FrontDrop, frontRest.y - .08f, frontRest.y + .42f), frontRest.z);

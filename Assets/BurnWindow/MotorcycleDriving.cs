@@ -90,28 +90,61 @@ namespace BurnWindow
         internal float FrontDrop => Drawn(front);
         internal float RearDrop => Drawn(rear);
 
+        // How far the drawn bike is lowered (metres, straight down) so its tyres' round profile sits on the road:
+        // leaned over, the physics, which treats the tyres more simply, rides the body higher than the real
+        // shape would.
+        internal float ShellSink { get; private set; }
+
+        // Settles the drawn bike before its hubs are placed; called once per drawn frame.
+        internal void PrepareDraw()
+        {
+            float sink = float.PositiveInfinity;
+            foreach (Tire tire in new[] { front, rear })
+            {
+                if (tire.Load <= 0f)
+                    continue;
+                float gap = Gap(tire, Vector3.zero, Mathf.Min(tire.Length, tire.Lowest), out Vector3 normal);
+                if (!float.IsNaN(gap))
+                    sink = Mathf.Min(sink, gap / Mathf.Max(.4f, normal.y));
+            }
+            ShellSink = float.IsInfinity(sink) ? 0f : Mathf.Clamp(sink, 0f, .35f);
+        }
+
+        // The gap (metres, along the ground's normal) under a tyre's round profile with its hub hung at drop below
+        // the mount, the mount moved by shift.
+        private float Gap(Tire tire, Vector3 shift, float drop, out Vector3 normal)
+        {
+            Transform pose = Body.transform;
+            Vector3 up = pose.up, right = pose.right;
+            Vector3 mount = pose.TransformPoint(tire.Mount) + shift;
+            normal = Vector3.up;
+            float gap = float.NaN;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Vector3 toGround = Vector3.ProjectOnPlane(-normal, right);
+                if (toGround.sqrMagnitude < 1e-4f)
+                    return float.NaN;
+                Vector3 crown = mount - up * drop + toGround.normalized * (tire.Radius - tire.Crown);
+                if (!GroundUnder(crown - normal * tire.Crown, out Vector3 ground, out normal))
+                    return float.NaN;
+                gap = Vector3.Dot(crown - ground, normal) - tire.Crown;
+            }
+            return gap;
+        }
+
         private float Drawn(Tire tire)
         {
             Transform pose = Body.transform;
-            Vector3 up = pose.up, forward = pose.forward, right = pose.right;
-            Vector3 mount = pose.TransformPoint(tire.Mount);
+            Vector3 up = pose.up, forward = pose.forward;
+            Vector3 shift = Vector3.down * ShellSink;
+            Vector3 mount = pose.TransformPoint(tire.Mount) + shift;
             float drop = Mathf.Min(tire.Length, tire.Lowest);
             if (tire.Load > 0f)
             {
-                // Leaned over, the tyre touches down to the side of the hub, not under the mount where the contact
-                // rays look: settle the drawn hub on the ground under the tyre's actual contact patch.
-                Vector3 normal = Vector3.up;
-                for (int pass = 0; pass < 2; pass++)
-                {
-                    Vector3 toGround = Vector3.ProjectOnPlane(-normal, right);
-                    if (toGround.sqrMagnitude < 1e-4f)
-                        break;
-                    Vector3 crown = mount - up * drop + toGround.normalized * (tire.Radius - tire.Crown);
-                    if (!GroundUnder(crown - normal * tire.Crown, out Vector3 ground, out normal))
-                        break;
-                    float gap = Vector3.Dot(crown - ground, normal) - tire.Crown;
+                // What the lowered body leaves: settle this hub onto the ground under its own contact patch.
+                float gap = Gap(tire, shift, drop, out Vector3 normal);
+                if (!float.IsNaN(gap))
                     drop += Mathf.Clamp(gap / Mathf.Max(.3f, Vector3.Dot(up, normal)), -.12f, .12f);
-                }
             }
             float clear = float.PositiveInfinity;
             foreach (float f in new[] { 0f, .35f, -.35f, .7f, -.7f, .93f, -.93f })
@@ -387,11 +420,11 @@ namespace BurnWindow
                     continue;
                 RaycastHit hit = hits[best];
                 float sampleWeight = sample == 0 ? 2f : 1f;
-                // A leaned, round-section tyre rolls onto its shoulder: the hub sits (R - crown) cos(lean) + crown
-                // off the road, measured along the road's normal, and the suspension runs along the bike's up.
-                float camber = Mathf.Max(.4f, Mathf.Abs(Vector3.Dot(Vector3.ProjectOnPlane(hit.normal, forward).normalized, up)));
-                float height = (hit.distance - .24f) * Mathf.Max(.5f, hit.normal.y);
-                float drop = (height - tire.Crown) / camber - (tire.Radius - tire.Crown);
+                // A leaned, round-section tyre touches down closer to the hub. (The handling is tuned on this simple
+                // model; the drawn bike is settled onto the tyres' true round profile in PrepareDraw.)
+                float camber = Mathf.Abs(Vector3.Dot(Vector3.ProjectOnPlane(hit.normal, forward).normalized, up));
+                float loadedRadius = tire.Radius - .1f * (1f - camber);
+                float drop = hit.distance - loadedRadius - .24f;
                 length += Mathf.Max(0f, drop) * sampleWeight;
                 lowest = Mathf.Min(lowest, drop);
                 normal += hit.normal * sampleWeight;
