@@ -25,7 +25,7 @@ namespace BurnWindow
 
         private static readonly (string Name, int Layout, float Pace, float Cap)[] Courses =
         {
-            ("Kraken Grand Prix", 2, 200f, 150f),
+            ("Kraken Grand Prix", GroundCourse.KrakenIndex, 200f, 150f),
             ("Ringward Dome", GroundCourse.RingwardDomeIndex, 200f, 150f),
             ("Dunehammer", GroundCourse.DunehammerIndex, 80f, 170f)
         };
