@@ -12,6 +12,7 @@ namespace BurnWindow
         [NonSerialized] public string ClassName = "Sports";
         public const string SportsModel = "Ground/Vanden_V720R";
         public const string RacingModel = "Ground/Vanden_V990X";
+        public const string OffroadModel = "Ground/Vanden_V740R";
 
         // Chassis and wheel geometry
         public float Mass = 1280f;
@@ -35,6 +36,10 @@ namespace BurnWindow
         public float SpringRate = 39500f;
         public float DamperRate = 4400f;
         public float MaxSuspensionLoad = 21500f;
+        // A firm rubber stop in the last part of the bump travel, so big landings do not bottom out hard.
+        // Off (0) on the tarmac cars.
+        public float BumpStopLength;
+        public float BumpStopRate;
         public float ContactRayStartHeight = .24f;
         public float ContactSampleOffset = .17f;
         public float MinContactNormalDot = .45f;
@@ -174,7 +179,7 @@ namespace BurnWindow
             InertiaTensorZ = 400f,
             SpringRate = 36000f,
             DamperRate = 3500f,
-            FrontAntiRollRate = 10500f,
+            FrontAntiRollRate = 14500f,
             RearAntiRollRate = 7600f,
             LowSpeedSteeringLock = 36f,
             HighSpeedSteeringLock = 10f,
@@ -203,6 +208,59 @@ namespace BurnWindow
             ArcadeThrust = 9f,
             ArcadeThrustTopSpeed = 125f,
             ArcadeBrakeBoost = 8.5f,
+        };
+
+        // Offroad class: the Vanden V-740R terrain prototype. Heavier and taller, on long-travel soft
+        // suspension with a firm bump stop; less grip and a lower top speed on tarmac, strong low-speed pull,
+        // slower steering and wider, easier slides.
+        public static GroundHandlingProfile Offroad() => new()
+        {
+            Model = OffroadModel,
+            ClassName = "Offroad",
+            Mass = 1450f,
+            CenterOfMassY = .5f,
+            CenterOfMassZ = 0f,
+            InertiaTensorX = 2650f,
+            InertiaTensorY = 2950f,
+            InertiaTensorZ = 980f,
+            SuspensionTravel = .62f,
+            ResetSuspensionLength = .42f,
+            SpringRate = 18000f,
+            DamperRate = 3300f,
+            MaxSuspensionLoad = 32000f,
+            BumpStopLength = .1f,
+            BumpStopRate = 260000f,
+            ContactRayStartHeight = .3f,
+            FrontAntiRollRate = 14500f,
+            RearAntiRollRate = 10500f,
+            RollDamper = 1900f,
+            LowSpeedSteeringLock = 30f,
+            HighSpeedSteeringLock = 8f,
+            LowSpeedSteeringRate = 120f,
+            HighSpeedSteeringRate = 58f,
+            GripAtReferenceLoad = .98f,
+            ReferenceTireLoad = 3600f,
+            FrontBrakeTorque = 1750f,
+            RearBrakeTorque = 1000f,
+            QuadraticDrag = .43f,
+            Downforce = .45f,
+            FirstGearRatio = 3.30f,
+            SecondGearRatio = 2.30f,
+            ThirdGearRatio = 1.70f,
+            FourthGearRatio = 1.30f,
+            FifthGearRatio = 1.06f,
+            SixthGearRatio = .90f,
+            PeakTorque = 430f,
+            LowRpmTorque = 345f,
+            ArcadeSteeringLock = 32f,
+            ArcadeLateralAcceleration = 21.5f,
+            ArcadeMaxYawRate = 2.25f,
+            ArcadeYawResponse = 8.5f,
+            ArcadeThrust = 7.5f,
+            ArcadeThrustTopSpeed = 80f,
+            ArcadeBrakeBoost = 5.2f,
+            DriftMaxSlipDegrees = 48f,
+            DriftMinSpeed = 8f,
         };
 
         private const float ClubLowSpeedSteeringRate = 138f;
@@ -268,7 +326,7 @@ namespace BurnWindow
             ("Suspension", new[]
             {
                 nameof(SuspensionTravel), nameof(ResetSuspensionLength), nameof(SpringRate),
-                nameof(DamperRate), nameof(MaxSuspensionLoad), nameof(ContactRayStartHeight),
+                nameof(DamperRate), nameof(MaxSuspensionLoad), nameof(BumpStopLength), nameof(BumpStopRate), nameof(ContactRayStartHeight),
                 nameof(ContactSampleOffset), nameof(MinContactNormalDot), nameof(CenterContactWeight),
                 nameof(FrontAntiRollRate), nameof(RearAntiRollRate), nameof(MaxAntiRollLoadFraction),
                 nameof(RollCenterHeight), nameof(RollDamper), nameof(FullRollSupportLoad),

@@ -8,7 +8,8 @@ namespace BurnWindow
     // acceleration and top speed, braking, steering response, a flat-out hot lap on three circuits and a
     // rival race in that class. Then checks the classes keep their order: the Racing class V-990X runs a
     // higher top speed than the Sports V-720R had before it was slowed, and responds faster in steering,
-    // throttle and brakes.
+    // throttle and brakes. The Offroad class V-740R runs slower on tarmac than the Sports car but rides a
+    // row of whoops (0.4 m rollers, 8 m apart, as planned for Dunehammer) smoother and with more wheels down.
     internal sealed class GroundClassVerification
     {
         // The V-720R's top speed before the Racing class came in (m/s, arcade preset, Earth gravity).
@@ -20,12 +21,13 @@ namespace BurnWindow
         private const float SteerSpeed = 30f;
         private const float HotLapPace = 200f;
 
-        private enum Kind { Acceleration, Braking, Steering, Lap, Race }
+        private enum Kind { Acceleration, Braking, Steering, Whoops, Lap, Race }
 
         private static readonly (string Name, Func<GroundHandlingProfile> Profile)[] Cars =
         {
             ("V-720R Sports", GroundHandlingProfile.Club),
-            ("V-990X Racing", GroundHandlingProfile.Racing)
+            ("V-990X Racing", GroundHandlingProfile.Racing),
+            ("V-740R Offroad", GroundHandlingProfile.Offroad)
         };
 
         private static readonly (string Name, Kind Test, int Layout)[] Tests =
@@ -33,6 +35,7 @@ namespace BurnWindow
             ("Full throttle", Kind.Acceleration, 0),
             ("Braking from 200 km/h", Kind.Braking, 0),
             ("Full stick at 30 m/s", Kind.Steering, 0),
+            ("Whoops at 80 km/h", Kind.Whoops, 0),
             ("Hot lap, Copper Ridge", Kind.Lap, GroundCourse.CopperRidgeIndex),
             ("Hot lap, oval", Kind.Lap, 1),
             ("Hot lap, Grand Prix", Kind.Lap, 2),
@@ -42,11 +45,15 @@ namespace BurnWindow
         private sealed class Result
         {
             internal float ZeroTo100 = float.NaN, ZeroTo200 = float.NaN, TopSpeed, BrakingDistance, SteerResponse;
+            // Whoops: RMS vertical acceleration of the body (m/s^2), average wheels on the ground (0-4),
+            // largest pitch (degrees), and whether the car came through upright and on its line.
+            internal float Bounce = float.NaN, Planted, Pitch;
+            internal bool WhoopsClean;
             internal readonly float[] Laps = new float[3];
         }
 
         private static readonly int[] Field = { 3, 7, 2, 1 };
-        private readonly Result[] results = { new(), new() };
+        private readonly Result[] results = { new(), new(), new() };
         private readonly GroundTuning stockTuning = new();
         private readonly Transform root;
         private readonly Transform pad;
@@ -94,6 +101,9 @@ namespace BurnWindow
                     break;
                 case Kind.Steering:
                     StepSteering(dt);
+                    break;
+                case Kind.Whoops:
+                    StepWhoops(dt);
                     break;
                 case Kind.Lap:
                     StepLap(dt);
@@ -210,6 +220,70 @@ namespace BurnWindow
                 if (yawTrace[i] >= level)
                     return i * .01f;
             return -1f;
+        }
+
+        private const float WhoopsSpeed = 80f / 3.6f;
+        private const float WhoopsStart = 60f, WhoopsSpacing = 8f, WhoopsHeight = .4f, WhoopsRadius = 2.2f;
+        private const int WhoopsCount = 24;
+        private GameObject whoops;
+        private float bounceSum, plantedTime, previousVertical; // plantedTime: wheel-seconds on the ground
+        private int bounceSamples;
+
+        // Rollers laid across the pad; the car holds 80 km/h straight over them.
+        private void StepWhoops(float dt)
+        {
+            if (car == null)
+            {
+                whoops = new GameObject("Class test whoops");
+                whoops.transform.SetParent(pad, false);
+                for (int i = 0; i < WhoopsCount; i++)
+                {
+                    var roller = whoops.AddComponent<CapsuleCollider>();
+                    roller.direction = 0;
+                    roller.radius = WhoopsRadius;
+                    roller.height = 40f;
+                    roller.center = new Vector3(0f, WhoopsHeight - WhoopsRadius, WhoopsStart + i * WhoopsSpacing);
+                    asphalt.Add(roller);
+                }
+                StartPad(0f, WhoopsSpeed);
+                bounceSum = plantedTime = 0f;
+                bounceSamples = 0;
+                previousVertical = 0f;
+            }
+            Result result = results[carIndex];
+            float z = car.Body.position.z;
+            float vertical = car.Body.linearVelocity.y;
+            bool onWhoops = z > WhoopsStart - 4f && z < WhoopsStart + WhoopsCount * WhoopsSpacing;
+            if (onWhoops && elapsed > 0f)
+            {
+                float accel = (vertical - previousVertical) / dt;
+                bounceSum += accel * accel;
+                bounceSamples++;
+                plantedTime += car.Contacts * dt;
+                Vector3 nose = car.Body.transform.forward;
+                result.Pitch = Mathf.Max(result.Pitch, Mathf.Abs(Mathf.Asin(Mathf.Clamp(nose.y, -1f, 1f)) * Mathf.Rad2Deg));
+            }
+            previousVertical = vertical;
+            bool upright = Vector3.Dot(car.Body.transform.up, Vector3.up) > .5f;
+            if (z > WhoopsStart + WhoopsCount * WhoopsSpacing + 20f || elapsed > 30f || !upright ||
+                Mathf.Abs(car.Body.position.x) > 12f)
+            {
+                result.Bounce = Mathf.Sqrt(bounceSum / Mathf.Max(1, bounceSamples));
+                result.Planted = plantedTime / Mathf.Max(dt, bounceSamples * dt);
+                result.WhoopsClean = upright && Mathf.Abs(car.Body.position.x) <= 12f && elapsed <= 30f;
+                UnityEngine.Object.Destroy(whoops);
+                asphalt.ClearExtra();
+                // Only the Offroad car has to come through; the others report how they cope.
+                bool passed = result.WhoopsClean || Cars[carIndex].Profile().ClassName != "Offroad";
+                Report(passed, FormattableString.Invariant(
+                    $"bounce {result.Bounce:F1} m/s^2 rms, wheels down {result.Planted:F2} of 4, pitch {result.Pitch:F1} deg, through {result.WhoopsClean}"));
+                return;
+            }
+            float speed = FlatSpeed(car);
+            float pedal = Mathf.Clamp(.3f + .6f * (WhoopsSpeed - speed), -1f, 1f);
+            float steer = Mathf.Clamp(-car.Body.position.x * .05f - car.Body.rotation.eulerAngles.y.WrapAngle() * .03f, -.3f, .3f);
+            car.Step(new GroundInput { Throttle = Mathf.Max(0f, pedal), Brake = Mathf.Max(0f, -pedal), Steer = steer }, dt);
+            elapsed += dt;
         }
 
         // Flat out on the racing line: the guide's speed is limited only by what the car can corner and stop.
@@ -374,7 +448,7 @@ namespace BurnWindow
         private void Finish()
         {
             done = true;
-            Result sports = results[0], racing = results[1];
+            Result sports = results[0], racing = results[1], offroad = results[2];
             Check(racing.TopSpeed > SportsTopSpeedBefore * 1.12f, FormattableString.Invariant(
                 $"Racing top speed {racing.TopSpeed:F1} m/s at least 12% over the Sports car's former {SportsTopSpeedBefore:F1} m/s"));
             Check(sports.TopSpeed < SportsTopSpeedBefore * .985f && sports.TopSpeed > SportsTopSpeedBefore * .9f,
@@ -388,6 +462,15 @@ namespace BurnWindow
             for (int i = 0; i < sports.Laps.Length; i++)
                 Check(racing.Laps[i] < sports.Laps[i], FormattableString.Invariant(
                     $"Racing hot lap {i + 1}: {racing.Laps[i]:F2} s vs {sports.Laps[i]:F2} s"));
+            Check(offroad.TopSpeed < sports.TopSpeed * .95f && offroad.TopSpeed > sports.TopSpeed * .75f, FormattableString.Invariant(
+                $"Offroad top speed {offroad.TopSpeed:F1} m/s below the Sports car's {sports.TopSpeed:F1} m/s on tarmac"));
+            Check(offroad.WhoopsClean && offroad.Bounce < sports.Bounce * .8f, FormattableString.Invariant(
+                $"Offroad rides the whoops smoother: {offroad.Bounce:F1} vs Sports {sports.Bounce:F1} m/s^2 rms"));
+            Check(offroad.Planted > sports.Planted, FormattableString.Invariant(
+                $"Offroad keeps more wheels down: {offroad.Planted:F2} vs Sports {sports.Planted:F2} of 4"));
+            for (int i = 0; i < offroad.Laps.Length; i++)
+                Check(!float.IsInfinity(offroad.Laps[i]), FormattableString.Invariant(
+                    $"Offroad hot lap {i + 1}: {offroad.Laps[i]:F2} s clean (Sports {sports.Laps[i]:F2} s)"));
             bool passed = failures == 0;
             if (passed)
                 Debug.Log("GROUND CLASS: SMOKE PASS.");

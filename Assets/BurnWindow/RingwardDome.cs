@@ -801,7 +801,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (++frame != 90)
+            if (++frame != 4)
                 return;
             var views = new (string Name, float Station, float Offset, float Height, float Look, float Pitch)[]
             {
