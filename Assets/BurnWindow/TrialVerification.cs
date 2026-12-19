@@ -34,7 +34,7 @@ namespace BurnWindow
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") ||
                          HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundSlideSmoke || GroundClassSmoke ||
-                         GroundArcadeSmoke || CitySmoke || ProvingGroundSmoke || Has(FrontEnd.SmokeFlag))
+                         GroundArcadeSmoke || DunehammerDrive || CitySmoke || ProvingGroundSmoke || Has(FrontEnd.SmokeFlag))
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
             }
@@ -65,7 +65,10 @@ namespace BurnWindow
         internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke") || DomeSmokeCourse >= 0;
         // Arcade races on the domed circuits, which also check that the trackside kit loaded.
         internal static int DomeSmokeCourse => Has("-ringward-dome-smoke") ? GroundCourse.RingwardDomeIndex :
-            Has("-kraken-dome-smoke") ? GroundCourse.KrakenIndex : -1;
+            Has("-kraken-dome-smoke") ? GroundCourse.KrakenIndex :
+            Has("-dunehammer-smoke") ? GroundCourse.DunehammerIndex : -1;
+        // Solo AI laps of Dunehammer in the V-740R, with jump, surface and lap time checks.
+        internal static bool DunehammerDrive => Has("-dunehammer-drive-smoke");
         internal static bool GroundChampionshipSmoke => Has("-ground-championship-smoke");
 
         internal static IEnumerator StartGroundRace(TitanHub hub)

@@ -42,5 +42,18 @@ Each Ground car's model path is on its handling profile (`GroundHandlingProfile.
     bash tools/blender/run_blender.sh tools/blender/vanden_v740r.py <scratch-dir> --render --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V740R.fbx"
 
 Its exposed suspension is split into `Susp_<corner>_Upper`, `_Lower` and `_Damper`, each with its origin at its
-chassis pivot (the damper at its top mount); `GroundSuspensionLinks` swings them with the wheels in game.
+chassis pivot (the damper at its top mount); `GroundSuspensionLinks` swings them with the wheels in game. The
+coilover comes in three parts so it compresses: `_Damper` (the body, origin at the top eye), `_Rod` (shaft, lower
+perch and bottom eye, origin at the bottom eye, carried by the lower arm) and `_Spring` (the coil, origin at its
+upper seat, stretched between the seats).
 Spare tyres are `Spare_L`/`Spare_R`, never `Wheel_...`.
+
+`rr_offroad_kit.py` builds the Titan offroad terrain kit (44 assets: boulders, outcrops, cliffs, jump ramps, bales,
+gates, ford parts, marker posts, tape, paddock habs, ice berms, platforms) from Mack's offroad terrain handoff, for
+the Dunehammer course. It shares `rr_trackside_common.py`; see `OFFROAD.md` for every asset's origin, sockets and
+proxies. Rebuild and re-export into Unity from the repo root:
+
+    bash tools/blender/run_blender.sh tools/blender/rr_offroad_kit.py <scratch-dir> --render --fbx-dir "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Offroad"
+
+New FBX files need Read/Write enabled in their import settings (copy an existing `.meta` and give it a new guid):
+`COL_Drive` proxies become drivable mesh colliders. `OffroadKit` loads them by name; Dunehammer places them.

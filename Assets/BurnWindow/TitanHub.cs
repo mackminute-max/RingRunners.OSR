@@ -18,7 +18,7 @@ namespace BurnWindow
         internal static int GroundLaps { get; set; } = 3;
         internal static readonly int[] GroundLapChoices = { 2, 3, 5, 10 };
 
-        private static void CycleGroundCourse() => GroundCourseIndex = (GroundCourseIndex + 1) % GroundLayout.Count;
+        private static void CycleGroundCourse() => GroundCourseIndex = GroundLayout.Step(GroundCourseIndex, 1);
         private const string SkyKey = "ground-night-sky";
         internal static bool GroundNight => PlayerPrefs.GetInt(SkyKey, 0) != 0;
         internal static void ToggleGroundSky() => PlayerPrefs.SetInt(SkyKey, GroundNight ? 0 : 1);
@@ -95,7 +95,9 @@ namespace BurnWindow
             orbitalTrial = -1;
             hoverTrack = 0;
             GroundMotorcycle = false;
-            GroundCourseIndex = GroundCourse.CopperRidgeIndex;
+            // The physics smoke runs still drive the retired Copper Ridge test course; players start on Ringward Dome.
+            GroundCourseIndex = TrialVerification.Active && TrialVerification.DomeSmokeCourse < 0
+                ? GroundCourse.CopperRidgeIndex : GroundLayout.DefaultIndex;
             GroundLaps = 3;
             titanModified = orbitalModified = false;
             wing = controller = tug = verniers = true;
@@ -422,8 +424,8 @@ namespace BurnWindow
             Add($"Stability assist   /   {DevPanel.Settings.GroundAssist}", DevPanel.CycleGroundAssist, !GroundMotorcycle);
             Add($"Course   /   {layout.Name}", CycleGroundCourse);
             Add(layout.Closed ? $"Laps   /   {GroundLaps}" : "Laps   /   point to point", CycleGroundLaps, layout.Closed);
-            Add(layout.Dome ? $"Sky   /   {(GroundNight ? "Night" : "Day")}" : "Sky   /   dome tracks only", ToggleGroundSky,
-                layout.Dome);
+            Add(layout.Dome || layout.Offroad ? $"Sky   /   {(GroundNight ? "Night" : "Day")}" : "Sky   /   dome tracks only", ToggleGroundSky,
+                layout.Dome || layout.Offroad);
             // Last, so the rows above keep their places for controller navigation.
             Add($"Car   /   {GroundCarLabel}", CycleGroundCar, !GroundMotorcycle);
             string record = layout.RecordId(GroundMotorcycle, layout.Closed ? GroundLaps : 1);

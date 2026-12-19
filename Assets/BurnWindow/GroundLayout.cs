@@ -18,18 +18,42 @@ namespace BurnWindow
         internal bool Dome { get; private set; }
         // Domes that rise from a solid wall around the circuit instead of open pylons.
         internal bool DomeWall { get; private set; }
+        // An offroad course on generated terrain (Dunehammer) instead of a paved road.
+        internal bool Offroad { get; private set; }
+        // Timing marker stations, when the course places its own (clear of jumps); otherwise spread evenly.
+        internal float[] Markers { get; private set; }
 
         private static GroundLayout[] layouts;
-        private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(false), GrandPrix(), Oval(true) };
+        private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(false), GrandPrix(), Oval(true), Dunehammer() };
 
         internal static int Count => Layouts.Length;
+
+        // Copper Ridge and the open Ringward Oval were built before the Blender trackside kit. They stay in the game
+        // as fixed test courses for the physics smoke runs, but the menus and the season only offer the kit tracks.
+        internal static bool Playable(int index) => index != GroundCourse.CopperRidgeIndex && index != 1;
+        internal const int DefaultIndex = GroundCourse.RingwardDomeIndex;
+
+        // The next course the menus offer, stepping by direction (1 or -1) from index.
+        internal static int Step(int index, int direction)
+        {
+            for (int i = 1; i <= Layouts.Length; i++)
+            {
+                int next = ((index + direction * i) % Layouts.Length + Layouts.Length) % Layouts.Length;
+                if (Playable(next))
+                    return next;
+            }
+            return DefaultIndex;
+        }
         internal static GroundLayout Get(int index) => Layouts[index >= 0 && index < Layouts.Length ? index : 0];
 
         internal string RecordId(bool motorcycle, int laps)
         {
             if (!Closed)
                 return motorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
-            string course = Index switch { 1 => "ringward-oval", 3 => "ringward-dome", _ => "kraken-grand-prix" };
+            string course = Index switch
+            {
+                1 => "ringward-oval", 3 => "ringward-dome", 4 => "dunehammer", _ => "kraken-grand-prix"
+            };
             return $"{course}-{(motorcycle ? "mr12" : "stock")}-{laps}lap-v1";
         }
 
@@ -118,6 +142,38 @@ namespace BurnWindow
                 Points = points,
                 Bank = new float[points.Length],
                 Middle = new Vector3(300f, 0f, 245f)
+            };
+        }
+
+        // Dunehammer: a rally-cross loop on the edge of the Shangri-La dune sea (plans/offroad-course.md).
+        // Start/finish at the outpost on the south side, then the T1 berm, the Hammer crest, gravel switchbacks down
+        // into the basin, the methane ford, the ice pan, the canyon chicane, the hairpin climb, the gully jump, the
+        // dune whoops and the final berm. Heights and surfaces come from DunehammerTerrain.
+        private static GroundLayout Dunehammer()
+        {
+            Vector2[] plan =
+            {
+                new(160, -420), new(40, -425), new(-90, -420), new(-200, -390), new(-248, -310), new(-252, -210),
+                new(-248, -110), new(-290, -30), new(-360, 30), new(-300, 100), new(-370, 160), new(-330, 240),
+                new(-250, 280), new(-140, 330), new(-20, 390), new(80, 380), new(130, 410), new(190, 370),
+                new(290, 400), new(350, 340), new(305, 280), new(300, 190), new(310, 100), new(330, 0),
+                new(330, -120), new(320, -240), new(290, -340), new(230, -410)
+            };
+            var points = new Vector3[plan.Length];
+            for (int i = 0; i < plan.Length; i++)
+                points[i] = new Vector3(plan[i].x, 0f, plan[i].y);
+            return new GroundLayout
+            {
+                Index = 4,
+                Name = "Dunehammer",
+                Description = "Rally-cross on Titan: dirt, gravel, ice and a methane ford, with jumps and whoops.",
+                Offroad = true,
+                Closed = true,
+                RoadHalf = 6.5f,
+                Points = points,
+                Bank = new float[points.Length],
+                Middle = Vector3.zero,
+                Markers = new[] { 27f, 330f, 735f, 960f, 1250f, 1585f, 1870f, 2200f, 2480f }
             };
         }
     }

@@ -167,7 +167,7 @@ namespace BurnWindow
         private const string CopperRidge = TrialCourses.CopperRidge;
 
         private static void CycleCourse(int direction) =>
-            TitanHub.GroundCourseIndex = (TitanHub.GroundCourseIndex + direction + GroundLayout.Count) % GroundLayout.Count;
+            TitanHub.GroundCourseIndex = GroundLayout.Step(TitanHub.GroundCourseIndex, direction);
 
         private static void CycleLaps(int direction)
         {
@@ -215,8 +215,8 @@ namespace BurnWindow
                 page.Add("AI pace", value: difficulty.ToString(), change: direction =>
                     RaceLaunch.SetDifficulty(CopperRidge, (ArcadeDifficulty)(((int)difficulty + direction + 3) % 3)));
             }
-            page.Add("Sky", value: layout.Dome ? TitanHub.GroundNight ? "Night" : "Day" : "Open sky",
-                change: _ => TitanHub.ToggleGroundSky(), enabled: layout.Dome);
+            page.Add("Sky", value: layout.Dome || layout.Offroad ? TitanHub.GroundNight ? "Night" : "Day" : "Open sky",
+                change: _ => TitanHub.ToggleGroundSky(), enabled: layout.Dome || layout.Offroad);
             string record = layout.RecordId(TitanHub.GroundMotorcycle, Laps);
             personalBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }

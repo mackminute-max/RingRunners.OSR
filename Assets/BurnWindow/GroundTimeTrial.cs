@@ -34,6 +34,7 @@ namespace BurnWindow
         private bool Riding => motorcycle != null;
         private bool ResultsReady => arcade?.Over ?? timing.Finished;
         private GroundRolloverVerification rollCheck;
+        private DunehammerVerification offroadCheck;
         private MotorcycleVerification bikeCheck;
         private GroundHandlingVerification handlingCheck;
         private GroundSlideVerification slideCheck;
@@ -64,11 +65,20 @@ namespace BurnWindow
             }
             seasonEvent = GroundSeasonEvent.Pending;
             GroundSeasonEvent.Pending = null;
-            // Season rounds are always run on Copper Ridge.
-            course = new GroundCourse(transform, seasonEvent != null ? GroundCourse.CopperRidgeIndex :
-                TrialVerification.DomeSmokeCourse >= 0 ? TrialVerification.DomeSmokeCourse : TitanHub.GroundCourseIndex);
+            // Season rounds are run on Ringward Dome.
+            course = new GroundCourse(transform, seasonEvent != null ? GroundCourse.RingwardDomeIndex :
+                TrialVerification.DomeSmokeCourse >= 0 ? TrialVerification.DomeSmokeCourse :
+                TrialVerification.DunehammerDrive ? GroundCourse.DunehammerIndex : TitanHub.GroundCourseIndex);
             // The dome smoke races run two laps so the long Kraken lap fits the smoke time limit.
             laps = !course.Closed ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
+            if (course.IsOffroad)
+            {
+                // Dunehammer runs at the Offroad balance gravity unless another one was picked for testing.
+                if (TrialVerification.Active || DevPanel.Settings.GroundGravity == GroundSession.EarthGravity)
+                    GroundSession.ApplyGravity(GroundCourse.OffroadGravityIndex);
+                if (TrialVerification.DunehammerDrive)
+                    laps = 3;
+            }
             timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
@@ -77,6 +87,9 @@ namespace BurnWindow
             if (TrialVerification.Active && carArgument >= 0 && carArgument + 1 < TrialVerification.Arguments.Length &&
                 VehicleCatalog.Find(TrialVerification.Arguments[carArgument + 1]) is { Discipline: Discipline.Ground } forced)
                 selected = forced;
+            // The Dunehammer checks drive the Offroad class car unless another one was asked for.
+            else if (course.IsOffroad && TrialVerification.Active && VehicleCatalog.Find("vanden-v740r") is { } offroadCar)
+                selected = offroadCar;
             Transform shell;
             (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact, selected.Paint,
                 useBike ? null : selected.CreateGroundHandlingProfile(), groundSession);
@@ -98,8 +111,8 @@ namespace BurnWindow
                 float timeLimit = course.Closed ? lapLimit * laps : useBike ? 220f : 150f;
                 arcade = new ArcadeRace(timing, rivals, difficulty, timeLimit, ids,
                     GridOffset, simulateContacts: false);
-                // The test circuits pay no career rewards.
-                if (seasonEvent == null && course.Layout.Index == GroundCourse.CopperRidgeIndex)
+                // Only the season venue pays career rewards; the other circuits are for practice.
+                if (seasonEvent == null && (course.Layout.Index == GroundCourse.CopperRidgeIndex || course.Layout.Index == GroundCourse.RingwardDomeIndex))
                 {
                     arcade.CareerDiscipline = Discipline.Ground;
                     arcade.CareerEvent = RaceEvent.Find(Discipline.Ground, 0);
@@ -112,6 +125,9 @@ namespace BurnWindow
                 ghost = new TrialGhost(course.Layout.RecordId(useBike, laps), timing, replay, TrialVerification.Folder);
             }
             smoke = TrialVerification.GroundSmoke;
+            if (course.IsOffroad && (TrialVerification.DunehammerDrive || TrialVerification.DomeSmokeCourse >= 0) &&
+                vehicle is GroundDriving offroadDriving)
+                offroadCheck = new DunehammerVerification(offroadDriving, course, timing);
             arcadeSmoke = TrialVerification.GroundArcadeSmoke;
             championshipSmoke = TrialVerification.GroundChampionshipSmoke;
             Restart();
@@ -127,7 +143,7 @@ namespace BurnWindow
                     FailArcade("The hub did not start a car Arcade race.");
                     return;
                 }
-                if (TrialVerification.DomeSmokeCourse >= 0 && course.MissingKitAssets > 0)
+                if (TrialVerification.DomeSmokeCourse >= 0 && !course.IsOffroad && course.MissingKitAssets > 0)
                 {
                     FailArcade($"{course.Title} is missing {course.MissingKitAssets} trackside kit models.");
                     return;
@@ -143,6 +159,17 @@ namespace BurnWindow
             if (smoke)
             {
                 Time.timeScale = 6f;
+                launched = true;
+            }
+            if (TrialVerification.DunehammerDrive)
+            {
+                if (offroadCheck == null)
+                {
+                    FailDrive("The Dunehammer drive needs a car on the offroad course.");
+                    return;
+                }
+                // Shots runs keep real time so the review cameras see the course settled.
+                Time.timeScale = TrialVerification.Has("-dune-shots") ? 1f : 4f;
                 launched = true;
             }
         }
@@ -179,6 +206,8 @@ namespace BurnWindow
             }
             var car = new GroundDriving(body, surface, profile, carWheels, tuningOverride, rig);
             playerSession?.Register(car);
+            if (surface is GroundCourse { IsOffroad: true } offroad)
+                offroad.TrackCar(car, playerSession != null, car.CopyProfile().WheelRadius);
             return (car, model, carWheels);
         }
 
@@ -206,6 +235,8 @@ namespace BurnWindow
             arcade?.Reset(false, vehicle.Body.position);
             haveBefore = false;
             course.SetGate(0);
+            course.ResetOffroadEffects();
+            offroadCheck?.Reset();
         }
 
         private Vector3 GridOffset(int slot)
@@ -259,7 +290,8 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+                TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
             {
@@ -369,6 +401,24 @@ namespace BurnWindow
                         timing.AddCollision();
                     Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                     position = vehicle.Body.position;
+                    if (offroadCheck != null)
+                        offroadCheck.Rejoins++;
+                }
+                if (TrialVerification.DunehammerDrive && offroadCheck != null)
+                {
+                    if (timing.Finished)
+                    {
+                        VerifyDrive();
+                        return;
+                    }
+                    offroadCheck.Step(dt, station);
+                    input = Guide(course, vehicle, station, false, DriveTarget);
+                    if (offroadCheck.Time > 200f * laps)
+                    {
+                        offroadCheck.Verify(true, out string report);
+                        FailDrive($"Timed out at checkpoint {timing.Next}. {report}");
+                        return;
+                    }
                 }
             }
             before = position;
@@ -417,7 +467,10 @@ namespace BurnWindow
                     {
                         Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                         before = position = vehicle.Body.position;
+                        if (offroadCheck != null)
+                            offroadCheck.Rejoins++;
                     }
+                    offroadCheck?.Step(dt, station);
                     if (arcadeSmoke || championshipSmoke)
                         input = Guide(course, vehicle, station, false, 49f, GridLane);
                 }
@@ -470,14 +523,21 @@ namespace BurnWindow
             }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
             float horizon = arcadeCar || (riding && skill != 1f) ? 260f : 105f;
+            // On loose ground (Dunehammer) the guide plans with the grip under the line, and arrives at jumps and the
+            // ford at their advised speeds.
+            float looseGrip = vehicle is GroundDriving tyres ? tyres.LooseSurfaceGrip : 0f;
             for (float ahead = 0f; ahead < horizon; ahead += 8f)
             {
                 Vector3 a = course.Sample(station + ahead).Forward;
                 Vector3 b = course.Sample(station + ahead + 14f).Forward;
                 float change = Mathf.Abs(Vector3.SignedAngle(a, b, Vector3.up)) * Mathf.Deg2Rad;
-                float curveSpeedSquared = cornering * 14f / Mathf.Max(.005f, change);
-                float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * ahead);
+                float surface = course.IsOffroad ? 1f - (1f - course.CentreGrip(station + ahead)) * (1f - looseGrip) : 1f;
+                float curveSpeedSquared = cornering * surface * 14f / Mathf.Max(.005f, change);
+                float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * surface * ahead);
                 targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
+                float advised = course.AdvisedSpeed(station + ahead);
+                if (!float.IsPositiveInfinity(advised))
+                    targetSpeed = Mathf.Min(targetSpeed, Mathf.Sqrt(advised * advised + 2f * braking * surface * ahead));
             }
             float steer = Mathf.Clamp(angle / Mathf.Lerp(22f, 10f, vehicle.Speed / 48f), -1f, 1f);
             if (riding)
@@ -562,8 +622,40 @@ namespace BurnWindow
                 FailArcade("A racer did not clear every checkpoint.");
                 return;
             }
+            if (offroadCheck != null)
+            {
+                bool passed = offroadCheck.Verify(false, out string report);
+                Debug.Log("DUNEHAMMER ARCADE PLAYER: " + report);
+                if (!passed)
+                {
+                    FailArcade("Dunehammer checks failed. " + report);
+                    return;
+                }
+            }
             Debug.Log("COPPER RIDGE ARCADE SMOKE PASS: all four racers finished.");
             Application.Quit(0);
+        }
+
+        // The solo Dunehammer laps aim for the V-740R's top end; the guide slows for corners, jumps and the ford.
+        private const float DriveTarget = 80f;
+
+        private void VerifyDrive()
+        {
+            bool passed = offroadCheck.Verify(true, out string report);
+            string sky = TrialVerification.Has("-night") ? "night" : "day";
+            if (!passed)
+            {
+                FailDrive(report);
+                return;
+            }
+            Debug.Log($"DUNEHAMMER DRIVE SMOKE PASS ({sky}, gravity {-Physics.gravity.y:F1}): " + report);
+            Application.Quit(0);
+        }
+
+        private static void FailDrive(string message)
+        {
+            Debug.LogError("DUNEHAMMER DRIVE SMOKE FAIL: " + message);
+            Application.Quit(1);
         }
 
         private static void FailArcade(string message)
@@ -590,6 +682,11 @@ namespace BurnWindow
                 collision.relativeVelocity.magnitude < 6f ||
                 Time.fixedTime - impactAt < 1.4f)
                 return;
+            // Off road, the chassis touching the ground on a landing or a whoop is not a crash.
+            if (course.IsOffroad && course.IsSurface(collision.collider))
+                return;
+            if (offroadCheck != null)
+                Debug.Log($"DUNEHAMMER contact with {collision.collider.name} at station {station:F0}, {collision.relativeVelocity.magnitude:F1} m/s");
 
             bool wasFallen = motorcycle?.Fallen == true;
             motorcycle?.Hit(collision);

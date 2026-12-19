@@ -162,6 +162,11 @@ namespace BurnWindow
         public float ArcadeBrakeBoost = 6f;
         public float DriftMaxSlipDegrees = 40f;
         public float DriftMinSpeed = 10f;
+        // How much of the grip lost on loose ground (dirt, gravel, ice, slush) the tyres win back in arcade
+        // handling: 0 for road tyres, more for offroad tyres. Asphalt is unaffected.
+        public float LooseSurfaceGrip = 0f;
+        // Arcade help to level the car in the air, so jumps can be landed on all four wheels. 0 is off.
+        public float AirLevelling = 0f;
 
         public static GroundHandlingProfile Club() => new();
 
@@ -227,7 +232,8 @@ namespace BurnWindow
             ResetSuspensionLength = .42f,
             SpringRate = 18000f,
             DamperRate = 3300f,
-            MaxSuspensionLoad = 32000f,
+            // Tuned on Dunehammer: enough load to take the gully landing without bottoming hard.
+            MaxSuspensionLoad = 38000f,
             BumpStopLength = .1f,
             BumpStopRate = 260000f,
             ContactRayStartHeight = .3f,
@@ -261,6 +267,9 @@ namespace BurnWindow
             ArcadeBrakeBoost = 5.2f,
             DriftMaxSlipDegrees = 48f,
             DriftMinSpeed = 8f,
+            // Tuned on Dunehammer: the offroad tyres keep most of their bite on dirt and gravel; ice still slides.
+            LooseSurfaceGrip = .58f,
+            AirLevelling = 1f,
         };
 
         private const float ClubLowSpeedSteeringRate = 138f;
