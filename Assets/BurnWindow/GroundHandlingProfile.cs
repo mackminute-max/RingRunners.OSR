@@ -6,6 +6,13 @@ namespace BurnWindow
     [Serializable]
     public sealed class GroundHandlingProfile
     {
+        // The car this profile belongs to: its model under Resources and its class. Not tuning, so they are
+        // left out of saved presets; Copy keeps them.
+        [NonSerialized] public string Model = SportsModel;
+        [NonSerialized] public string ClassName = "Sports";
+        public const string SportsModel = "Ground/Vanden_V720R";
+        public const string RacingModel = "Ground/Vanden_V990X";
+
         // Chassis and wheel geometry
         public float Mass = 1280f;
         public float CenterOfMassX = 0f;
@@ -146,12 +153,70 @@ namespace BurnWindow
         public float ArcadeMaxYawRate = 2.4f;
         public float ArcadeYawResponse = 10f;
         public float ArcadeThrust = 7f;
-        public float ArcadeThrustTopSpeed = 100f;
+        public float ArcadeThrustTopSpeed = 94f;
         public float ArcadeBrakeBoost = 6f;
         public float DriftMaxSlipDegrees = 40f;
         public float DriftMinSpeed = 10f;
 
         public static GroundHandlingProfile Club() => new();
+
+        // Racing class: the Vanden V-990X factory prototype. Lighter, lower, more downforce and power, a
+        // higher top speed and quicker steering, throttle and brakes than the Sports class V-720R.
+        public static GroundHandlingProfile Racing() => new()
+        {
+            Model = RacingModel,
+            ClassName = "Racing",
+            Mass = 780f,
+            CenterOfMassY = .27f,
+            CenterOfMassZ = 0f,
+            InertiaTensorX = 1240f,
+            InertiaTensorY = 1420f,
+            InertiaTensorZ = 400f,
+            SpringRate = 36000f,
+            DamperRate = 3500f,
+            FrontAntiRollRate = 10500f,
+            RearAntiRollRate = 7600f,
+            LowSpeedSteeringLock = 36f,
+            HighSpeedSteeringLock = 10f,
+            LowSpeedSteeringRate = 175f,
+            HighSpeedSteeringRate = 90f,
+            GripAtReferenceLoad = 1.10f,
+            ReferenceTireLoad = 2600f,
+            FrontBrakeTorque = 1500f,
+            RearBrakeTorque = 860f,
+            QuadraticDrag = .27f,
+            Downforce = 1.15f,
+            FirstGearRatio = 2.70f,
+            SecondGearRatio = 1.92f,
+            ThirdGearRatio = 1.44f,
+            FourthGearRatio = 1.12f,
+            FifthGearRatio = .80f,
+            SixthGearRatio = .62f,
+            FinalDrive = 3.55f,
+            ShiftTime = .08f,
+            PeakTorque = 410f,
+            LowRpmTorque = 320f,
+            ArcadeSteeringLock = 38f,
+            ArcadeLateralAcceleration = 30f,
+            ArcadeMaxYawRate = 2.9f,
+            ArcadeYawResponse = 13.5f,
+            ArcadeThrust = 9f,
+            ArcadeThrustTopSpeed = 125f,
+            ArcadeBrakeBoost = 8.5f,
+        };
+
+        private const float ClubLowSpeedSteeringRate = 138f;
+        private const float ClubHighSpeedSteeringRate = 68f;
+        private const float ClubShiftTime = .125f;
+        private const float ClubArcadeLateralAcceleration = 25f;
+        private const float ClubArcadeBrakeBoost = 6f;
+        private const float ClubArcadeThrustTopSpeed = 94f;
+
+        // How much harder than the Club this car corners, brakes and how much faster it runs in arcade
+        // handling. The AI guide plans its speeds with these.
+        internal float CorneringScale => ArcadeLateralAcceleration / ClubArcadeLateralAcceleration;
+        internal float BrakingScale => ArcadeBrakeBoost / ClubArcadeBrakeBoost;
+        internal float PaceScale => ArcadeThrustTopSpeed / ClubArcadeThrustTopSpeed;
 
         internal const int CurrentPreset = 0;
         internal const int DefaultPreset = 1;
@@ -309,11 +374,12 @@ namespace BurnWindow
             profile.DriveTorquePerWheelMultiplier *= preset.Power;
             profile.Arcade = true;
             profile.SteeringInputExponent = profile.ArcadeStickExponent;
-            profile.LowSpeedSteeringRate = 260f;
-            profile.HighSpeedSteeringRate = 180f;
+            // Quick arcade steering, scaled by how much quicker the car's own rack is than the Club's.
+            profile.LowSpeedSteeringRate = 260f * profile.LowSpeedSteeringRate / ClubLowSpeedSteeringRate;
+            profile.HighSpeedSteeringRate = 180f * profile.HighSpeedSteeringRate / ClubHighSpeedSteeringRate;
             profile.SteeringReturnRateMultiplier = 1.3f;
             // Short, shallow shifts so acceleration pulls without pauses.
-            profile.ShiftTime = .07f;
+            profile.ShiftTime = .07f * profile.ShiftTime / ClubShiftTime;
             profile.ShiftTorqueMultiplier = .85f;
             return profile;
         }

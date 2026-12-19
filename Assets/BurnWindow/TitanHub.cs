@@ -339,6 +339,26 @@ namespace BurnWindow
         private void AddCompetitorOption(string label, Action<int> cycle) =>
             Add(label, () => cycle(1), previous: () => cycle(-1));
 
+        private static string GroundCarLabel
+        {
+            get
+            {
+                Vehicle car = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
+                return $"{car.Name}  ({car.ClassName ?? "Sports"})";
+            }
+        }
+
+        // Steps through the Ground cars the player owns.
+        private static void CycleGroundCar()
+        {
+            CareerProfile profile = CareerProfile.Current;
+            var owned = new System.Collections.Generic.List<Vehicle>();
+            foreach (Vehicle vehicle in VehicleCatalog.For(Discipline.Ground))
+                if (profile.IsOwned(vehicle))
+                    owned.Add(vehicle);
+            int index = owned.FindIndex(vehicle => vehicle.Id == profile.SelectedVehicle(Discipline.Ground).Id);
+            profile.Select(owned[(index + 1) % owned.Count]);
+        }
         private void BuildGarageActions()
         {
             CareerProfile profile = CareerProfile.Current;
@@ -404,6 +424,8 @@ namespace BurnWindow
             Add(layout.Closed ? $"Laps   /   {GroundLaps}" : "Laps   /   point to point", CycleGroundLaps, layout.Closed);
             Add(layout.Dome ? $"Sky   /   {(GroundNight ? "Night" : "Day")}" : "Sky   /   dome tracks only", ToggleGroundSky,
                 layout.Dome);
+            // Last, so the rows above keep their places for controller navigation.
+            Add($"Car   /   {GroundCarLabel}", CycleGroundCar, !GroundMotorcycle);
             string record = layout.RecordId(GroundMotorcycle, layout.Closed ? GroundLaps : 1);
             modifiedBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
@@ -417,7 +439,7 @@ namespace BurnWindow
             Line(x, y + 38, $"SOLO OR ARCADE  /  {format}", 17);
             Line(x, y + 69, EventLocation(race));
             Line(x, y + 102, GroundMotorcycle ? MotorcycleDriving.Name + "  /  STOCK MOTORCYCLE" :
-                GroundCourse.Car + "  /  STOCK RWD");
+                GroundCarLabel.ToUpperInvariant() + "  /  RWD");
             Line(x, y + 135, layout.Description);
             Line(x, y + 170, modifiedBest == null ? "Personal best  —" : $"Personal best  {TimeText(modifiedBest.OfficialTime)}");
             Title(new Rect(x, y + 209, 472, 27), VesperCity.Name, 20, RetroConsole.Amber);
@@ -1006,7 +1028,7 @@ namespace BurnWindow
             Title(new Rect(x, y, 472, 26), header, 23, RetroConsole.Amber);
             Line(x, y + 33, $"{season.credits} credits   /   {season.reputation} rep   /   {season.titles} titles");
             Line(x, y + 58, Antigravity ? HoverCourse.Chassis + "  /  STOCK" :
-                Ground ? GroundCourse.Car + "  /  STOCK RWD" :
+                Ground ? GroundCarLabel.ToUpperInvariant() + "  /  RWD" :
                 Combined ? $"Wear   TITAN {season.wear}%   /   ORBITAL {season.orbitalWear}%" :
                 $"Craft wear   {season.wear}%");
             if (!closed)

@@ -27,6 +27,7 @@ namespace BurnWindow
         }
 
         internal GroundHandlingProfile CreateGroundHandlingProfile() => createGroundHandlingProfile?.Invoke();
+        internal string ClassName => createGroundHandlingProfile?.Invoke().ClassName;
     }
 
     internal static class VehicleCatalog
@@ -37,6 +38,8 @@ namespace BurnWindow
             new("crius-u12", "CRIUS U-12 DOCKHAND", Discipline.Orbital, 0, 1, new Color(.71f, .76f, .83f)),
             new("van-rijn-vr80", HoverCourse.Chassis, Discipline.AntiGrav, 0, 1, new Color(.29f, .57f, .88f)),
             new("vanden-v240", GroundCourse.Car, Discipline.Ground, 0, 1, new Color(.549f, .125f, .169f), GroundHandlingProfile.Club),
+            // Racing class. Free for now so it can be tested; PLACEHOLDER price and level.
+            new("vanden-v990x", "Vanden V-990X", Discipline.Ground, 0, 1, new Color(.549f, .125f, .169f), GroundHandlingProfile.Racing),
 
             // PLACEHOLDER roster and prices, retune
             new("meridian-m7", "Meridian M-7 Skiff", Discipline.Atmospheric, 500, 2, new Color(.79f, .23f, .16f)),

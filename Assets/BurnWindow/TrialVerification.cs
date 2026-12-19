@@ -33,7 +33,7 @@ namespace BurnWindow
                          TitanVerification.AntigravityActive || GroundChampionshipSmoke ||
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") ||
-                         HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundSlideSmoke ||
+                         HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundSlideSmoke || GroundClassSmoke ||
                          GroundArcadeSmoke || CitySmoke || ProvingGroundSmoke)
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
@@ -61,6 +61,7 @@ namespace BurnWindow
         internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
+        internal static bool GroundClassSmoke => Has("-ground-class-smoke");
         internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke") || DomeSmokeCourse >= 0;
         // Arcade races on the domed circuits, which also check that the trackside kit loaded.
         internal static int DomeSmokeCourse => Has("-ringward-dome-smoke") ? GroundCourse.RingwardDomeIndex :
