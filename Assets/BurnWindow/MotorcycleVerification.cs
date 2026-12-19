@@ -225,7 +225,7 @@ namespace BurnWindow
 
         private void Complete(bool passed, string message)
         {
-            Debug.Log($"COPPER RIDGE MOTORCYCLE {(passed ? "PASS" : "FAIL")}  {message}.");
+            Debug.Log($"GROUND MOTORCYCLE {(passed ? "PASS" : "FAIL")}  {message}.");
             failed |= !passed;
             stage++;
             if (stage <= FinalStage)
@@ -236,7 +236,7 @@ namespace BurnWindow
                 tuning.Set(GroundChannel.LowSpeedTurning, originalLowTurning);
                 tuning.Set(GroundChannel.HighSpeedTurning, originalHighTurning);
                 tuning.Set(GroundChannel.Response, originalResponse);
-                Debug.Log($"COPPER RIDGE MOTORCYCLE DYNAMICS SMOKE {(failed ? "FAIL" : "PASS")}");
+                Debug.Log($"GROUND MOTORCYCLE DYNAMICS SMOKE {(failed ? "FAIL" : "PASS")}");
                 Application.Quit(failed ? 1 : 0);
             }
         }

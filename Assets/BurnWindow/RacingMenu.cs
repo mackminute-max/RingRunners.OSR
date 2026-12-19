@@ -164,7 +164,7 @@ namespace BurnWindow
 
         private static GroundLayout Layout => GroundLayout.Get(TitanHub.GroundCourseIndex);
         private static int Laps => Layout.Closed ? TitanHub.GroundLaps : 1;
-        private const string CopperRidge = TrialCourses.CopperRidge;
+        private const string GroundRace = TrialCourses.GroundRace;
 
         private static void CycleCourse(int direction) =>
             TitanHub.GroundCourseIndex = GroundLayout.Step(TitanHub.GroundCourseIndex, direction);
@@ -201,7 +201,7 @@ namespace BurnWindow
         {
             GroundLayout layout = Layout;
             page.Add(arcade ? "Start race" : "Start time trial", () =>
-                Launch(() => RaceLaunch.Load(CopperRidge, arcade ? RaceMode.Arcade : RaceMode.TimeTrial)));
+                Launch(() => RaceLaunch.Load(GroundRace, arcade ? RaceMode.Arcade : RaceMode.TimeTrial)));
             page.Add("Circuit", value: layout.Name, change: CycleCourse);
             page.Add("Laps", value: layout.Closed ? TitanHub.GroundLaps.ToString() : "Point to point", change: CycleLaps,
                 enabled: layout.Closed);
@@ -211,9 +211,9 @@ namespace BurnWindow
                 page.Add("Car", value: Car.Name, change: CycleCar);
             if (arcade)
             {
-                ArcadeDifficulty difficulty = RaceLaunch.DifficultyFor(CopperRidge);
+                ArcadeDifficulty difficulty = RaceLaunch.DifficultyFor(GroundRace);
                 page.Add("AI pace", value: difficulty.ToString(), change: direction =>
-                    RaceLaunch.SetDifficulty(CopperRidge, (ArcadeDifficulty)(((int)difficulty + direction + 3) % 3)));
+                    RaceLaunch.SetDifficulty(GroundRace, (ArcadeDifficulty)(((int)difficulty + direction + 3) % 3)));
             }
             page.Add("Sky", value: layout.Dome || layout.Offroad ? TitanHub.GroundNight ? "Night" : "Day" : "Open sky",
                 change: _ => TitanHub.ToggleGroundSky(), enabled: layout.Dome || layout.Offroad);
@@ -233,7 +233,7 @@ namespace BurnWindow
             if (arcade)
             {
                 FrontEnd.Line(x, y + 222, w, "AI PACE", 14, RetroConsole.Amber);
-                FrontEnd.Line(x, y + 244, w, RaceLaunch.DifficultyFor(CopperRidge).ToString(), 17);
+                FrontEnd.Line(x, y + 244, w, RaceLaunch.DifficultyFor(GroundRace).ToString(), 17);
             }
             FrontEnd.Line(x, y + 284, w, "PERSONAL BEST", 14, RetroConsole.Amber);
             FrontEnd.Line(x, y + 306, w, personalBest == null ? "No time set yet" : TimeText(personalBest.OfficialTime), 22);

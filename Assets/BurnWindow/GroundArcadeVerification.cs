@@ -19,23 +19,20 @@ namespace BurnWindow
             ("Slalom, 25 m cones at 25 m/s", Kind.Slalom, 25f, 25f),
             ("Drift right from 30 m/s", Kind.Drift, 30f, 1f),
             ("Drift left from 40 m/s", Kind.Drift, 40f, -1f),
-            ("Copper Ridge, slowest easy rival", Kind.Lap, 63f * .87f, 0f),
-            ("Copper Ridge, lead rival", Kind.Lap, GroundRival.LeadArcadePace, 0f),
-            ("Copper Ridge, lead hard rival", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 0f),
-            ("Oval, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 1f),
-            ("Oval, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 1f),
-            ("Grand Prix, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, 2f),
-            ("Grand Prix, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, 2f),
+            ("Ringward Dome, 2 laps at slowest easy rival pace", Kind.Lap, 63f * .87f, GroundCourse.RingwardDomeIndex),
+            ("Ringward Dome, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, GroundCourse.RingwardDomeIndex),
+            ("Ringward Dome, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, GroundCourse.RingwardDomeIndex),
+            ("Grand Prix, 2 laps at lead rival pace", Kind.Lap, GroundRival.LeadArcadePace, GroundCourse.KrakenIndex),
+            ("Grand Prix, 2 laps at hard rival pace", Kind.Lap, GroundRival.LeadArcadePace * 1.06f, GroundCourse.KrakenIndex),
             // Four rivals together. Speed is the difficulty, plus 10 for motorcycles and 100 in Titan-tuned gravity.
-            ("Rival race, Copper Ridge, easy", Kind.Race, 0f, 0f),
-            ("Rival race, Copper Ridge, normal", Kind.Race, 1f, 0f),
-            ("Rival race, Copper Ridge, hard", Kind.Race, 2f, 0f),
-            ("Rival race, oval, normal", Kind.Race, 1f, 1f),
-            ("Rival race, Grand Prix, hard", Kind.Race, 2f, 2f),
-            ("Rival race, Copper Ridge, Titan-tuned gravity", Kind.Race, 101f, 0f),
-            ("Rival race, motorcycles, Copper Ridge", Kind.Race, 11f, 0f),
-            ("Rival race, motorcycles, oval, hard", Kind.Race, 12f, 1f),
-            ("Rival race, motorcycles, Grand Prix", Kind.Race, 11f, 2f)
+            ("Rival race, Ringward Dome, easy", Kind.Race, 0f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, Ringward Dome, normal", Kind.Race, 1f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, Ringward Dome, hard", Kind.Race, 2f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, Grand Prix, hard", Kind.Race, 2f, GroundCourse.KrakenIndex),
+            ("Rival race, Ringward Dome, Titan-tuned gravity", Kind.Race, 101f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, motorcycles, Ringward Dome", Kind.Race, 11f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, motorcycles, Ringward Dome, hard", Kind.Race, 12f, GroundCourse.RingwardDomeIndex),
+            ("Rival race, motorcycles, Grand Prix", Kind.Race, 11f, GroundCourse.KrakenIndex)
         };
 
         // Fastest last, so the field has to overtake.
@@ -199,7 +196,7 @@ namespace BurnWindow
             if (car == null)
             {
                 pad.gameObject.SetActive(false);
-                lapRoot = new GameObject("Arcade test Copper Ridge");
+                lapRoot = new GameObject("Arcade test lap");
                 lapRoot.transform.SetParent(pad.parent, false);
                 course = new GroundCourse(lapRoot.transform, layout);
                 timing = new TimedGates(course.Gates, course.Closed ? 2 : 1, allowLapSkip: false,
@@ -253,7 +250,7 @@ namespace BurnWindow
                 motions = new RaceMotion[Field.Length];
                 for (int i = 0; i < Field.Length; i++)
                 {
-                    clocks[i] = new TimedGates(course.Gates, course.Closed ? (riding && layout == 2 ? 1 : 2) : 1, allowLapSkip: false,
+                    clocks[i] = new TimedGates(course.Gates, course.Closed ? (riding && layout == GroundCourse.KrakenIndex ? 1 : 2) : 1, allowLapSkip: false,
                         missRadius: course.MissRadius);
                     field[i] = new GroundRival(lapRoot.transform, course, Field[i], difficulty,
                         GroundHandlingProfile.Planted(), riding, stockTuning);

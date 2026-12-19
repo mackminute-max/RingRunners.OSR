@@ -55,17 +55,18 @@ namespace BurnWindow
 
         internal static bool CitySmoke => Has("-vesper-city-smoke") || Has("-vesper-bike-smoke");
         internal static bool ProvingGroundSmoke => Has("-proving-ground-smoke");
-        internal static bool GroundRollSmoke => Has("-copper-ridge-roll-smoke");
-        internal static bool MotorcycleDynamicsSmoke => Has("-copper-ridge-bike-dynamics");
-        internal static bool MotorcycleSmoke => Has("-copper-ridge-bike-smoke") || MotorcycleDynamicsSmoke;
-        internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
+        // Ground physics smoke runs, on Ringward Dome.
+        internal static bool GroundRollSmoke => Has("-ground-roll-smoke");
+        internal static bool MotorcycleDynamicsSmoke => Has("-ground-bike-dynamics");
+        internal static bool MotorcycleSmoke => Has("-ground-bike-smoke") || MotorcycleDynamicsSmoke;
+        internal static bool GroundSmoke => !returningFromSolo && (Has("-ground-trial-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
         internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke || WheelContactSmoke || RivalPaceSmoke;
         internal static bool WheelContactSmoke => Has("-wheel-contact-smoke");
         internal static bool RivalPaceSmoke => Has("-rival-pace-smoke");
         internal static bool BikeArcadeSmoke => Has("-bike-arcade-smoke");
-        internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke") || DomeSmokeCourse >= 0;
+        internal static bool GroundArcadeSmoke => DomeSmokeCourse >= 0;
         // Arcade races on the domed circuits, which also check that the trackside kit loaded.
         internal static int DomeSmokeCourse => Has("-ringward-dome-smoke") ? GroundCourse.RingwardDomeIndex :
             Has("-kraken-dome-smoke") ? GroundCourse.KrakenIndex :
@@ -99,7 +100,7 @@ namespace BurnWindow
                 yield return PressButton(pad, GamepadButton.DpadUp);
             }
             string destination = ProvingGroundSmoke ? TrialCourses.ProvingGround :
-                CitySmoke ? TrialCourses.VesperDome : TrialCourses.CopperRidge;
+                CitySmoke ? TrialCourses.VesperDome : TrialCourses.GroundRace;
             if (ProvingGroundSmoke)
                 yield return PressButton(pad, GamepadButton.DpadDown, 4);
             else if (CitySmoke)

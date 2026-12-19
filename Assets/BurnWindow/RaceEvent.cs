@@ -122,8 +122,8 @@ namespace BurnWindow
             list.Add(new RaceEvent("antigrav-switchyard", HoverCourse.SwitchyardName, Discipline.AntiGrav, "Kraken Harbour",
                 EventFormat.Sprint, 1, PerformanceClass.C, PrestigeTier.T1, 2, true));
 
-            list.Add(new RaceEvent("ground-copper-ridge", GroundCourse.Name, Discipline.Ground, "Huygens City",
-                EventFormat.Sprint, 1, PerformanceClass.D, PrestigeTier.T0, 0, true));
+            list.Add(new RaceEvent("ground-ringward-dome", "Ringward Dome", Discipline.Ground, "Huygens City",
+                EventFormat.Circuit, 3, PerformanceClass.D, PrestigeTier.T0, 0, true));
             return list;
         }
     }

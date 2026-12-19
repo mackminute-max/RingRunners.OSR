@@ -36,9 +36,8 @@ namespace BurnWindow
             ("Braking from 200 km/h", Kind.Braking, 0),
             ("Full stick at 30 m/s", Kind.Steering, 0),
             ("Whoops at 80 km/h", Kind.Whoops, 0),
-            ("Hot lap, Copper Ridge", Kind.Lap, GroundCourse.CopperRidgeIndex),
             ("Hot lap, Ringward Dome (banked)", Kind.Lap, GroundCourse.RingwardDomeIndex),
-            ("Hot lap, Grand Prix", Kind.Lap, 2),
+            ("Hot lap, Grand Prix", Kind.Lap, GroundCourse.KrakenIndex),
             ("Rival race, Ringward Dome, hard", Kind.Race, GroundCourse.RingwardDomeIndex)
         };
 
@@ -49,7 +48,7 @@ namespace BurnWindow
             // largest pitch (degrees), and whether the car came through upright and on its line.
             internal float Bounce = float.NaN, Planted, Pitch;
             internal bool WhoopsClean;
-            internal readonly float[] Laps = new float[3];
+            internal readonly float[] Laps = new float[2];   // hot laps: Ringward Dome, Grand Prix
             // The deepest any drawn tyre sank into the road over the hot laps (metres), and where.
             internal float Sink;
             internal string SinkAt = "";

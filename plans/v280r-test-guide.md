@@ -43,5 +43,5 @@ Pause, Dev tools, Motorcycle handling tuning: Low/High speed turning, Response, 
 on the new model (1.0 is the stock tune).
 
 Automated check: `-bike-arcade-smoke` (AI rider: acceleration, braking, two slaloms, steering response, hot laps
-on Kraken Grand Prix, Ringward Dome and Copper Ridge, corner speeds). `-bike-arcade-smoke -bike-shots` (with
+on Kraken Grand Prix and Ringward Dome, corner speeds). `-bike-arcade-smoke -bike-shots` (with
 graphics) also writes review pictures of the bike on the Grand Prix.

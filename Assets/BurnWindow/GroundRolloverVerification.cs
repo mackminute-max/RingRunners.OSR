@@ -78,11 +78,11 @@ namespace BurnWindow
             {
                 bool passed = tilt <= test.MaximumTilt && (!test.ExpectImpact || impact >= 5f);
                 failed |= !passed;
-                Debug.Log($"COPPER RIDGE ROLL  {test.Name}: peak tilt {tilt:F1}°, impact {impact:F1} m/s, {(passed ? "pass" : "fail")}.");
+                Debug.Log($"GROUND ROLL  {test.Name}: peak tilt {tilt:F1}°, impact {impact:F1} m/s, {(passed ? "pass" : "fail")}.");
                 run++;
                 if (run == Maneuvers.Length)
                 {
-                    Debug.Log($"COPPER RIDGE ROLL SMOKE {(failed ? "FAIL" : "PASS")}");
+                    Debug.Log($"GROUND ROLL SMOKE {(failed ? "FAIL" : "PASS")}");
                     station = 12f;
                     elapsed = impact = 0f;
                     GroundCourse.Frame start = course.Sample(station);
@@ -115,7 +115,7 @@ namespace BurnWindow
             if (station >= 275f || elapsed >= 18f)
             {
                 bool passed = station >= 275f && timeTo100 > 0f && impact < 2f;
-                Debug.Log($"COPPER RIDGE PACE SMOKE {(passed ? "PASS" : "FAIL")}: 0–100 km/h in {timeTo100:F2}s; " +
+                Debug.Log($"GROUND PACE SMOKE {(passed ? "PASS" : "FAIL")}: 0–100 km/h in {timeTo100:F2}s; " +
                     $"opening straight at station {station:F0} m in {elapsed:F2}s at {kph:F1} km/h.");
                 run++;
                 Application.Quit(failed || !passed ? 1 : 0);

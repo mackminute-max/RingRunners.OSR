@@ -167,8 +167,7 @@ namespace BurnWindow
                     name.StartsWith("orbital-modified-", StringComparison.Ordinal) ||
                     name.StartsWith("breakwater-stock-", StringComparison.Ordinal) ||
                     name.StartsWith("kestrel-stock-", StringComparison.Ordinal) ||
-                    name.StartsWith("switchyard-stock-", StringComparison.Ordinal) ||
-                    name.StartsWith("copper-ridge-", StringComparison.Ordinal))
+                    name.StartsWith("switchyard-stock-", StringComparison.Ordinal))
                     yield return file;
             }
         }

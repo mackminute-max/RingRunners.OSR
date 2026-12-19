@@ -115,8 +115,8 @@ namespace BurnWindow
                 yield break;
             }
             yield return Press(GamepadButton.South);
-            yield return WaitForScene(TrialCourses.CopperRidge);
-            if (SceneManager.GetActiveScene().name != TrialCourses.CopperRidge)
+            yield return WaitForScene(TrialCourses.GroundRace);
+            if (SceneManager.GetActiveScene().name != TrialCourses.GroundRace)
             {
                 Fail("Start time trial did not load the track.");
                 yield break;
@@ -146,8 +146,8 @@ namespace BurnWindow
                 yield break;
             }
             yield return Press(GamepadButton.South);
-            yield return WaitForScene(TrialCourses.CopperRidge);
-            if (SceneManager.GetActiveScene().name != TrialCourses.CopperRidge)
+            yield return WaitForScene(TrialCourses.GroundRace);
+            if (SceneManager.GetActiveScene().name != TrialCourses.GroundRace)
             {
                 Fail("Start race did not load the track.");
                 yield break;
