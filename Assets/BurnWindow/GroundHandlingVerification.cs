@@ -604,6 +604,7 @@ namespace BurnWindow
     internal sealed class GroundVerificationAsphalt : IGroundSurface
     {
         private readonly Collider surface;
+        private readonly System.Collections.Generic.HashSet<Collider> extra = new();
 
         internal GroundVerificationAsphalt(GameObject pad)
         {
@@ -613,7 +614,10 @@ namespace BurnWindow
             surface = box;
         }
 
-        public bool IsSurface(Collider collider) => collider == surface;
+        public bool IsSurface(Collider collider) => collider == surface || extra.Contains(collider);
+        // Extra driveable shapes on the pad, such as the class test's whoops.
+        internal void Add(Collider collider) => extra.Add(collider);
+        internal void ClearExtra() => extra.Clear();
         public float Grip(Collider collider) => 1.37f; // Copper Ridge asphalt.
     }
 }

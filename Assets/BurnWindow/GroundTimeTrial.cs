@@ -698,10 +698,11 @@ namespace BurnWindow
 
         private static readonly string[] WheelNames = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
 
-        // Each car's model comes from its profile: the Vanden V-720R (Sports, tools/blender/vanden_v720r.py) or
-        // the V-990X (Racing, tools/blender/vanden_v990x.py). The model sets the car's geometry: CreateBody
-        // reads its wheel hubs, wheel size and body size into a GroundCarRig, and the physics is fitted to that.
-        // Its origin is 0.23 m above the ground at rest.
+        // Each car's model comes from its profile: the Vanden V-720R (Sports, tools/blender/vanden_v720r.py),
+        // the V-990X (Racing, tools/blender/vanden_v990x.py) or the V-740R (Offroad, tools/blender/vanden_v740r.py).
+        // The model sets the car's geometry: CreateBody reads its wheel hubs, wheel size and body size into a
+        // GroundCarRig, and the physics is fitted to that. Exposed suspension parts move with the wheels
+        // (GroundSuspensionLinks). Its origin is 0.23 m above the ground at rest.
         private static (Transform, Transform[], GroundCarRig) CreateBody(Transform root, Color? paint,
             GroundHandlingProfile profile)
         {
@@ -781,6 +782,7 @@ namespace BurnWindow
                 meshes[i].SetParent(hub, true);
                 wheels[i] = hub;
             }
+            GroundSuspensionLinks.Attach(shell, wheels);
             return (shell, wheels, new GroundCarRig(hubs, radius, body, canopy));
         }
 

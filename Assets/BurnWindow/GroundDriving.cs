@@ -524,7 +524,8 @@ namespace BurnWindow
             wheel.Normal = normal.normalized;
             wheel.Surface = surface / weightSum;
             float vertical = Vector3.Dot(Body.GetPointVelocity(mount), wheel.Normal);
-            float spring = profile.SpringRate * (profile.SuspensionTravel - wheel.Length);
+            float spring = profile.SpringRate * (profile.SuspensionTravel - wheel.Length) +
+                profile.BumpStopRate * Mathf.Max(0f, profile.BumpStopLength - wheel.Length);
             wheel.Load = Mathf.Clamp(spring - profile.DamperRate * vertical, 0f, profile.MaxSuspensionLoad);
             if (SampleHaptics && wheel.Load > 0f)
             {

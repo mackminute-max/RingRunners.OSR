@@ -35,3 +35,12 @@ turnarounds, at the same smoothness as the V-720R. Rebuild and re-export into Un
 
 Each Ground car's model path is on its handling profile (`GroundHandlingProfile.Model`); materials are named
 `<model>_<part>` (`V990X_Paint`, `V990X_Gunmetal`...) and `GroundTimeTrial.CarMaterial` maps the part names.
+
+`vanden_v740r.py` builds the Vanden V-740R Terrain Prototype (Offroad class), from Mack's V-740R handoff:
+1.0 m tyres, 3.4 m wheelbase, two strapped spares. Rebuild and re-export into Unity from the repo root:
+
+    bash tools/blender/run_blender.sh tools/blender/vanden_v740r.py <scratch-dir> --render --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V740R.fbx"
+
+Its exposed suspension is split into `Susp_<corner>_Upper`, `_Lower` and `_Damper`, each with its origin at its
+chassis pivot (the damper at its top mount); `GroundSuspensionLinks` swings them with the wheels in game.
+Spare tyres are `Spare_L`/`Spare_R`, never `Wheel_...`.
