@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 using UnityEngine;
 
@@ -40,8 +41,11 @@ namespace BurnWindow
             Time = air = maxAir = fall = hardestLanding = topSpeed = lastLog = maxCompression = iceSpeed = 0f;
             minCompression = 1f;
             sink = sinkStation = 0f;
+            sinkWhat = "";
             slowestFord = float.PositiveInfinity;
         }
+
+        private string sinkWhat = "";
 
         internal void Step(float dt, float atStation)
         {
@@ -53,11 +57,15 @@ namespace BurnWindow
                 if (car.WheelContact(i, out _, out _, out _, out SurfaceKind kind, out _))
                 {
                     surfaces[(int)kind] = true;
-                    float deep = car.WheelSink(i);
+                    // Measured on the course: off it, the ground is left rough and a rejoin follows.
+                    GroundCourse.Frame frame = course.Sample(station);
+                    bool onCourse = Mathf.Abs(Vector3.Dot(car.Body.position - frame.Center, frame.Right)) < course.RoadHalf + 3f;
+                    float deep = onCourse ? car.WheelSink(i) : 0f;
                     if (deep > sink)
                     {
                         sink = deep;
                         sinkStation = Mathf.Repeat(station, course.Length);
+                        sinkWhat = FormattableString.Invariant($"{car.SinkCollider}, wheel {i}, roll {Vector3.SignedAngle(Vector3.up, car.Body.transform.up, car.Body.transform.forward):F0}");
                     }
                     float compression = car.Compression(i);
                     minCompression = Mathf.Min(minCompression, compression);
@@ -149,7 +157,7 @@ namespace BurnWindow
             if (jumps < 2 * laps)
                 failures.Append($" only {jumps} jumps;");
             if (sink > .05f)
-                failures.Append($" tyres sink {sink * 100f:F1} cm into the ground at {sinkStation:F0} m;");
+                failures.Append($" tyres sink {sink * 100f:F1} cm into the ground at {sinkStation:F0} m ({sinkWhat});");
             if (stamps == 0)
                 failures.Append(" no tyre tracks;");
             if (maxCompression - minCompression < .25f)

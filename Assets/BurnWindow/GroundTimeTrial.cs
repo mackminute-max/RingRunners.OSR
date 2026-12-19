@@ -40,12 +40,19 @@ namespace BurnWindow
         private GroundSlideVerification slideCheck;
         private GroundClassVerification classCheck;
         private MotorcycleArcadeVerification bikeArcadeCheck;
+        private WheelContactVerification contactCheck;
 
         private void Awake()
         {
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.WheelContactSmoke)
+            {
+                contactCheck = new WheelContactVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.BikeArcadeSmoke)
             {
                 bikeArcadeCheck = new MotorcycleArcadeVerification(transform);
@@ -80,9 +87,8 @@ namespace BurnWindow
             laps = !course.Closed ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
             if (course.IsOffroad)
             {
-                // Dunehammer runs at the Offroad balance gravity unless another one was picked for testing.
-                if (TrialVerification.Active || DevPanel.Settings.GroundGravity == GroundSession.EarthGravity)
-                    GroundSession.ApplyGravity(GroundCourse.OffroadGravityIndex);
+                // Dunehammer runs at the chosen Ground gravity like the other circuits (Earth by default); Mack found
+                // the lighter Offroad balance gravity too floaty.
                 if (TrialVerification.DunehammerDrive)
                     laps = 3;
             }
@@ -294,6 +300,16 @@ namespace BurnWindow
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
 
+        // Where a verification car left the course, for tuning the AI line.
+        private void LogRejoin(Vector3 position)
+        {
+            if (offroadCheck == null)
+                return;
+            GroundCourse.Frame frame = course.Sample(station);
+            Debug.Log(System.FormattableString.Invariant(
+                $"DUNEHAMMER REJOIN at {Mathf.Repeat(station, course.Length):F0} m: offset {Vector3.Dot(position - frame.Center, frame.Right):F1} m, height {position.y - frame.Center.y:F1} m, upright {Vector3.Dot(vehicle.Body.rotation * Vector3.up, Vector3.up):F2}, speed {vehicle.Speed:F1} m/s"));
+        }
+
         private bool NeedsRejoin(Vector3 position, float dt)
         {
             GroundCourse.Frame frame = course.Sample(station);
@@ -312,7 +328,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -364,6 +380,11 @@ namespace BurnWindow
         private void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (contactCheck != null)
+            {
+                contactCheck.Step(dt);
+                return;
+            }
             if (bikeArcadeCheck != null)
             {
                 bikeArcadeCheck.Step(dt);
@@ -426,6 +447,7 @@ namespace BurnWindow
                 {
                     if (!Riding || Time.fixedTime - impactAt > 1.6f)
                         timing.AddCollision();
+                    LogRejoin(position);
                     Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                     position = vehicle.Body.position;
                     if (offroadCheck != null)
@@ -492,6 +514,7 @@ namespace BurnWindow
                     rejoin = NeedsRejoin(position, dt);
                     if (rejoin)
                     {
+                        LogRejoin(position);
                         Reposition(RejoinStation(course, station, timing.NextPhysicalGate));
                         before = position = vehicle.Body.position;
                         if (offroadCheck != null)
@@ -539,6 +562,9 @@ namespace BurnWindow
             bool arcadeCar = vehicle is GroundDriving { Arcade: true };
             // Less gravity means less grip to plan with.
             float weight = Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, arcadeCar ? .5f : 1f);
+            // Dunehammer's ice, loose corners and jumps were tuned planning at 7 m/s^2: keep that margin at Earth gravity.
+            if (course.IsOffroad)
+                weight = Mathf.Min(weight, Mathf.Lerp(1f, 7f / 9.81f, arcadeCar ? .5f : 1f));
             // The V-280R plans with most of the 2-4 g it can corner at and the 16 m/s^2 it can stop at.
             float cornering = (riding ? 31f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
             float braking = (riding ? 12.5f : arcadeCar ? 12f : 6.8f) * skill * weight;
@@ -724,7 +750,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));

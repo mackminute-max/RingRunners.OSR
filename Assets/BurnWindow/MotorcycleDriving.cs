@@ -12,10 +12,15 @@ namespace BurnWindow
         // Rest geometry in body space, from the V-280R model (wheel hubs and radii).
         internal const float FrontRadius = .36f;
         internal const float RearRadius = .37f;
+        // The tyres' round cross-section (the V-280R model's crown radius): leaned over, the bike rolls onto the
+        // tyre's shoulder and the hub comes down towards the road.
+        internal const float FrontCrown = .168f;
+        internal const float RearCrown = .213f;
         internal const float FrontAxle = .80f;
         internal const float RearAxle = -.80f;
         private const float Wheelbase = FrontAxle - RearAxle;
         private const float Travel = .30f;
+        private const float BumpStop = .05f;
         private const float MountHeight = .40f;
 
         // Arcade performance. Peak drive force (N), power (W), braking (m/s^2) and drag, chosen for about
@@ -35,8 +40,8 @@ namespace BurnWindow
         // Gear display only: the drive is electric, but the HUD and sound step through six bands (m/s).
         private static readonly float[] GearTop = { 22f, 37f, 52f, 66f, 80f, 999f };
 
-        private readonly Tire front = new(FrontAxle, FrontRadius, 30000f, 2300f);
-        private readonly Tire rear = new(RearAxle, RearRadius, 30000f, 2300f);
+        private readonly Tire front = new(FrontAxle, FrontRadius, FrontCrown, 30000f, 2300f);
+        private readonly Tire rear = new(RearAxle, RearRadius, RearCrown, 30000f, 2300f);
         private readonly IGroundSurface course;
         private readonly Transform rider;
         private readonly Vector3 seat;
@@ -48,14 +53,18 @@ namespace BurnWindow
         private sealed class Tire
         {
             internal readonly Vector3 Mount;
-            internal readonly float Radius, Spring, Damper;
+            internal readonly float Radius, Crown, Spring, Damper;
             internal Vector3 Point, Normal;
             internal float Length, Load, Surface, Spin;
+            // The shortest suspension length any contact sample asks for, below zero when the suspension has
+            // bottomed out and the tyre would be in the ground: the drawn hub rises to it.
+            internal float Lowest;
 
-            internal Tire(float position, float radius, float spring, float damper)
+            internal Tire(float position, float radius, float crown, float spring, float damper)
             {
                 Mount = new Vector3(0f, MountHeight, position);
                 Radius = radius;
+                Crown = crown;
                 Spring = spring;
                 Damper = damper;
             }
@@ -74,8 +83,65 @@ namespace BurnWindow
             (rear.Load > 0f && rear.Surface < 1.05f);
         internal float SteerAngle => steerAngle;
         // How far each wheel hangs below its rest mount (metres), and its rolled angle, for the model.
-        internal float FrontDrop => front.Length;
-        internal float RearDrop => rear.Length;
+        internal bool FrontGrounded => front.Load > 0f;
+        internal bool RearGrounded => rear.Load > 0f;
+        // Where the hubs are drawn: the suspension length, lifted where the tyre's lower arc would otherwise cut
+        // into the ground (a table edge or a kerb that the contact rays under the hub do not reach).
+        internal float FrontDrop => Drawn(front);
+        internal float RearDrop => Drawn(rear);
+
+        private float Drawn(Tire tire)
+        {
+            Transform pose = Body.transform;
+            Vector3 up = pose.up, forward = pose.forward, right = pose.right;
+            Vector3 mount = pose.TransformPoint(tire.Mount);
+            float drop = Mathf.Min(tire.Length, tire.Lowest);
+            if (tire.Load > 0f)
+            {
+                // Leaned over, the tyre touches down to the side of the hub, not under the mount where the contact
+                // rays look: settle the drawn hub on the ground under the tyre's actual contact patch.
+                Vector3 normal = Vector3.up;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    Vector3 toGround = Vector3.ProjectOnPlane(-normal, right);
+                    if (toGround.sqrMagnitude < 1e-4f)
+                        break;
+                    Vector3 crown = mount - up * drop + toGround.normalized * (tire.Radius - tire.Crown);
+                    if (!GroundUnder(crown - normal * tire.Crown, out Vector3 ground, out normal))
+                        break;
+                    float gap = Vector3.Dot(crown - ground, normal) - tire.Crown;
+                    drop += Mathf.Clamp(gap / Mathf.Max(.3f, Vector3.Dot(up, normal)), -.12f, .12f);
+                }
+            }
+            float clear = float.PositiveInfinity;
+            foreach (float f in new[] { 0f, .35f, -.35f, .7f, -.7f, .93f, -.93f })
+            {
+                float arc = tire.Radius * Mathf.Sqrt(1f - f * f);
+                Vector3 origin = mount + forward * (f * tire.Radius) + up * .3f;
+                int count = Physics.RaycastNonAlloc(origin, -up, hits, Travel + tire.Radius + .3f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                    if (course.IsSurface(hits[i].collider))
+                        clear = Mathf.Min(clear, hits[i].distance - .3f - arc);
+            }
+            return Mathf.Clamp(Mathf.Min(drop, clear), -.15f, Travel);
+        }
+
+        private bool GroundUnder(Vector3 point, out Vector3 ground, out Vector3 normal)
+        {
+            ground = point;
+            normal = Vector3.up;
+            float best = float.PositiveInfinity;
+            int count = Physics.RaycastNonAlloc(point + Vector3.up, Vector3.down, hits, 2.5f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (course.IsSurface(hits[i].collider) && hits[i].normal.y > .3f && hits[i].distance < best)
+                {
+                    best = hits[i].distance;
+                    ground = hits[i].point;
+                    normal = hits[i].normal;
+                }
+            return best < float.PositiveInfinity;
+        }
+
         internal float FrontSpin => front.Spin;
         internal float RearSpin => rear.Spin;
         internal static float MountY => MountHeight;
@@ -110,6 +176,7 @@ namespace BurnWindow
             gear = Contacts = 0;
             Fallen = false;
             front.Length = rear.Length = Travel * .4f;
+            front.Lowest = rear.Lowest = Travel;
             front.Load = rear.Load = 0f;
             Gearing(speed, 0f);
         }
@@ -301,6 +368,7 @@ namespace BurnWindow
             float weightSum = 0f, length = 0f, grip = 0f;
             Vector3 point = Vector3.zero, normal = Vector3.zero;
             Vector3 tread = Vector3.ProjectOnPlane(forward, Vector3.up).normalized;
+            float lowest = float.PositiveInfinity;
             for (int sample = -1; sample <= 1; sample++)
             {
                 Vector3 origin = mount + Vector3.up * .24f + tread * (sample * .11f);
@@ -319,15 +387,19 @@ namespace BurnWindow
                     continue;
                 RaycastHit hit = hits[best];
                 float sampleWeight = sample == 0 ? 2f : 1f;
-                // A leaned, round-section tyre touches down closer to the hub.
-                float camber = Mathf.Abs(Vector3.Dot(Vector3.ProjectOnPlane(hit.normal, forward).normalized, up));
-                float loadedRadius = tire.Radius - .1f * (1f - camber);
-                length += Mathf.Max(0f, hit.distance - loadedRadius - .24f) * sampleWeight;
+                // A leaned, round-section tyre rolls onto its shoulder: the hub sits (R - crown) cos(lean) + crown
+                // off the road, measured along the road's normal, and the suspension runs along the bike's up.
+                float camber = Mathf.Max(.4f, Mathf.Abs(Vector3.Dot(Vector3.ProjectOnPlane(hit.normal, forward).normalized, up)));
+                float height = (hit.distance - .24f) * Mathf.Max(.5f, hit.normal.y);
+                float drop = (height - tire.Crown) / camber - (tire.Radius - tire.Crown);
+                length += Mathf.Max(0f, drop) * sampleWeight;
+                lowest = Mathf.Min(lowest, drop);
                 normal += hit.normal * sampleWeight;
                 point += hit.point * sampleWeight;
                 grip += course.Grip(hit.collider) * sampleWeight;
                 weightSum += sampleWeight;
             }
+            tire.Lowest = lowest;
             float reach = weightSum > 0f ? length / weightSum : float.PositiveInfinity;
             tire.Length = Mathf.Min(Travel, reach);
             tire.Load = 0f;
@@ -338,7 +410,9 @@ namespace BurnWindow
             tire.Normal = normal.normalized;
             tire.Surface = grip / weightSum;
             float velocity = Vector3.Dot(Body.GetPointVelocity(mount), tire.Normal);
-            tire.Load = Mathf.Clamp((Travel - tire.Length) * tire.Spring - velocity * tire.Damper, 0f, 9000f);
+            // A bump stop over the last 5 cm, so hard landings do not bottom the tyre into the ground.
+            float bump = Mathf.Max(0f, BumpStop - tire.Length) * 250000f;
+            tire.Load = Mathf.Clamp((Travel - tire.Length) * tire.Spring + bump - velocity * tire.Damper, 0f, 24000f);
             Body.AddForceAtPosition(tire.Normal * tire.Load, tire.Point);
         }
 

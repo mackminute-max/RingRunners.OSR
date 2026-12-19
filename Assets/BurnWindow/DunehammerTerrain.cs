@@ -33,7 +33,8 @@ namespace BurnWindow
         internal const float SwitchbacksStart = 700f, SwitchbacksEnd = 1075f;
         internal const float GullyDesignSpeed = 29f;
         internal const float PaddockStart = 40f, PaddockEnd = 235f, PaddockDepth = 52f;
-        private const float Gravity = 7f;
+        // The jumps are shaped for Earth gravity, the Ground default.
+        private const float Gravity = 9.81f;
         private const float GullyAngle = 15f * Mathf.Deg2Rad;
 
         // Road height (m) through the lap, by station; the course rolls between these.
@@ -155,8 +156,9 @@ namespace BurnWindow
             return h;
         }
 
-        // Gully jump, by distance past the ramp lip (design speed 29 m/s, 15 degree lip, 7 m/s^2). The gully jump is a tabletop: past the lip the ground stays at lip height, so a car short of the design
-        // speed lands flat on the table, and at the design speed it clears the table and lands on the down slope.
+        // Gully jump, by distance past the ramp lip (design speed 29 m/s, 15 degree lip, Earth gravity). It is a
+        // tabletop: past the lip the ground stays at lip height, so a car short of the design speed lands flat on
+        // the table, and at the design speed it clears the table and lands on the down slope.
         private static float Gully(float x)
         {
             if (x <= 0f || x >= TableEnd + 16f)
