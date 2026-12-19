@@ -950,6 +950,8 @@ namespace BurnWindow
                 _ when part.StartsWith("Livery_Burgundy") => (Hex("8C202B"), .55f, 0f, Color.black),
                 _ when part.StartsWith("Vent") => (Hex("1E2024"), .5f, .6f, Color.black),
                 _ when part.StartsWith("Glass") => (Hex("16191D"), .9f, .2f, Color.black),
+                _ when part.StartsWith("Visor") => (Hex("0B0D10"), .95f, .3f, Color.black),
+                _ when part.StartsWith("Suit") => (Hex("3A3E44"), .3f, 0f, Color.black),
                 _ when part.StartsWith("Tire") || part.StartsWith("Rubber") => (Hex("141516"), .05f, 0f, Color.black),
                 _ when part.StartsWith("WheelDisc") => (Hex("2E3237"), .55f, .6f, Color.black),
                 _ when part.StartsWith("Spring") => (Hex("C99A2E"), .6f, .8f, Color.black),

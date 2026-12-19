@@ -58,6 +58,7 @@ def build_materials():
         "Cover": material("V280R_WheelDisc", srgb("33373C"), 0.55, 0.35),
         "Gunmetal": material("V280R_Gunmetal", srgb("565962"), .32, .66),
         "Titanium": material("V280R_Titanium", srgb("ACABA6"), .32, .76),
+        "Visor": material("V280R_Visor",srgb("0B0E15"),.105,.38),
         "Gold": material("V280R_Spring", srgb("E69B30"), .28, .68),
         "LightWhite": material("V280R_Headlight", srgb("F4F6FF"), 0.3, emit=(1, 1, 1, 1)),
         "LightRed": material("V280R_TailLight", srgb("C0140F"), 0.3, emit=(1, 0.022, 0.012, 1)),
@@ -284,7 +285,8 @@ def smooth_mesh(obj, angle=36):
     limit = math.radians(angle)
     for edge in bm.edges:
         edge.smooth = (edge.is_manifold and edge.calc_face_angle() <= limit
-                       and edge.link_faces[0].material_index == edge.link_faces[1].material_index)
+                       and (obj.name == 'Rider' or
+                            edge.link_faces[0].material_index == edge.link_faces[1].material_index))
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
@@ -511,20 +513,100 @@ def steering():
     mesh.loft(rows,lambda i,j: 'Paint' if j<16 else 'Charcoal',cap_profile=lip)
     mesh.rod((-.15,BASE,.36),(.15,BASE,.36),.059,'Gunmetal',24)
     for s in (-1,1):
-        # Cross-sections perpendicular to height keep the upright broad
-        # in side elevation even where it rises almost vertically.
-        upright = []
-        for x,y,z,w,l in [(.128,.795,.326,.029,.053),(.133,.79,.396,.037,.075),
-                          (.151,.758,.456,.036,.058),(.177,.72,.517,.033,.048),
-                          (.190,.707,.554,.030,.051),(.184,.695,.596,.026,.036),
-                          (.167,.681,.646,.019,.030)]:
-            upright.append([(s*(x+w*i),y+l*j,z) for i,j in
-                            ((-1,-.7),(-.7,-1),(.7,-1),(1,-.7),
-                             (1,.7),(.7,1),(-.7,1),(-1,.7))])
-        mesh.loft(upright,lambda i,j: 'Titanium' if j in (2,4) else 'Gunmetal')
-        boss(mesh,s,BASE,.36,.103,.177,.074)
-        boss(mesh,s,.707,.554,.163,.238,.044)
+        upright(mesh,s)
     return mesh
+
+
+def machined_plate(mesh,outer,inner,locate,depth):
+    # Sweep a bevelled section from the slot wall to the outer edge and
+    # back. Both faces share the through-hole, including its inner chamfer.
+    profile = [(0,-.77),(0,.77),(.12,1),(.87,1),(1,.75),
+               (1,-.75),(.87,-1),(.12,-1)]
+    rows = []
+    for blend,offset in profile:
+        row = []
+        for (y,z),(u,v) in zip(outer,inner):
+            row.append(locate(u+(y-u)*blend,v+(z-v)*blend,offset*depth))
+        rows.append(row)
+    bands = ['Vent','Titanium','Gunmetal','Titanium','Gunmetal',
+             'Titanium','Gunmetal','Titanium']
+    mesh.loft(rows,lambda i,j:bands[i],loop=True)
+
+
+def upright(mesh,s):
+    # Rounded triangular forging with a tommy hole between its three lugs.
+    corners = [(.868,.383),(.818,.299),(.628,.347),(.605,.416),
+               (.675,.586),(.747,.592),(.790,.477)]
+    perimeter = []
+    for i,(y,z) in enumerate(corners):
+        a,b = corners[i-1],corners[(i+1)%len(corners)]
+        for j in range(5):
+            t = j/5
+            perimeter.append(tuple(m+.5*((1-t)**2*(p-m)+t*t*(q-m))
+                                   for p,m,q in zip(a,(y,z),b)))
+    hole = [(.712+.44*(y-.712),.426+.44*(z-.426)) for y,z in perimeter]
+
+    def place(y,z,d):
+        x = min(.188,.137+.31*(z-.36)+.10*(BASE-y))
+        return (s*(min(x,.598*z-.029)+d),y,z)
+
+    machined_plate(mesh,perimeter,hole,place,.029)
+    beam(mesh,s,[(.707,.551,.184,.027,.036),(.686,.614,.181,.023,.037),
+                 (.667,.642,.162,.022,.026)],'Titanium')
+    boss(mesh,s,BASE,.36,.103,.177,.074)
+    boss(mesh,s,.707,.554,.156,.238,.048)
+    # Mudguard bridge lands on the rolled outer return.
+    boss(mesh,s,.674,.637,.157,.207,.030)
+    boss(mesh,s,.650,.398,.129,.206,.035)
+    if s<0:
+        eye(mesh,Vector((-.235,.707,.554)))
+
+
+def eye(mesh,p):
+    mesh.rod(p-Vector((.015,0,0)),p+Vector((.014,0,0)),.033,'Gunmetal',16)
+    mesh.rod(p-Vector((.023,0,0)),p-Vector((.014,0,0)),.020,'Titanium',8)
+    mesh.rod(p-Vector((.025,0,0)),p-Vector((.023,0,0)),.010,'Vent',6)
+
+
+def leading_arm(arm):
+    # Arch around the swept tyre shoulder, keeping the lower flange
+    # inside the lean envelope. The slot follows the centre of the arch.
+    spine = [(.680,.270,.542),(.652,.294,.564),(.595,.302,.569),
+             (.510,.313,.590),(.403,.267,.527),(.308,.203,.417),
+             (.285,.195,.409)]
+
+    def place(y,h,d):
+        x,z = station_at(spine,y)
+        return (min(x,.598*(z+h)-.035)+d,y,z+h)
+
+    def rounded(y,w,h):
+        def power(x):
+            return math.copysign(abs(x)**.53,x)
+        return [(y+w*power(cos(t)),h*power(sin(t))) for t in angles(40)]
+
+    machined_plate(arm,rounded(.481,.186,.069),rounded(.487,.110,.027),
+                    place,.035)
+    beam(arm,1,[(.628,.570,.299,.033,.060),(.652,.564,.294,.033,.055),
+                (.718,.488,.239,.033,.066),(BASE,.36,.140,.037,.071)],'Gunmetal')
+
+    # Steering relay on the opposite side. The outboard ball belongs to
+    # Steer_F, the inboard eye and turnbuckle belong to the arm.
+    beam(arm,-1,[(.304,.417,.205,.039,.075),(.407,.504,.254,.042,.079),
+                 (.504,.572,.294,.038,.068),(.568,.574,.299,.035,.058)],'Gunmetal')
+    boss(arm,-1,.308,.417,.153,.219,.058)
+    boss(arm,-1,.568,.618,.262,.338,.047)
+    start,end = Vector((-.333,.568,.618)),Vector((-.235,.707,.554))
+    eye(arm,start)
+    arm.rod(start,end,.019,'Titanium',16)
+    arm.rod(start.lerp(end,.23),start.lerp(end,.66),.027,'Cover',10)
+    for f in (.20,.65):
+        arm.rod(start.lerp(end,f),start.lerp(end,f+.08),.029,'Titanium',6)
+    # Exposed pushrod between the chassis pickup and relay.
+    base = Vector((-.291,.331,.584))
+    boss(arm,-1,.331,.584,.175,.310,.042)
+    arm.rod(base,start,.018,'Titanium',14)
+    arm.rod(base.lerp(start,.32),base.lerp(start,.61),.024,'Gunmetal',10)
+
 
 
 def beam(mesh,s,path,mat):
@@ -548,23 +630,9 @@ def suspension(front):
     pivot = Vector((s*.194,s*.308,.417))
     arm = Panels()
     if front:
-        path = [(.308,.417,.203,.042,.083),(.403,.527,.267,.046,.088),
-                (.510,.590,.313,.037,.080),(.595,.569,.302,.035,.066),
-                (.652,.564,.294,.033,.055),(.718,.488,.239,.033,.066),
-                (BASE,.36,.140,.037,.071)]
+        leading_arm(arm)
         upper,lower = (.195,.324,.636),(.291,.612,.633)
-        # Opposite side steering bell crank and tie rod.
-        beam(arm,-1,[(.304,.417,.205,.039,.075),(.407,.504,.254,.042,.079),
-                     (.504,.572,.294,.038,.068),(.568,.560,.299,.035,.056)],'Gunmetal')
-        boss(arm,-1,.308,.417,.153,.219,.058)
-        boss(arm,-1,.568,.560,.262,.320,.047)
-        # Forged tie-rod eyes straddle the two kingpins.
-        start,end = Vector((-.306,.568,.560)),Vector((-.235,.707,.554))
-        arm.rod(start,end,.020,'Titanium',16)
-        arm.rod(start.lerp(end,.23),start.lerp(end,.66),.026,'Cover',10)
-        for p in (start,end):
-            arm.rod(p-Vector((.015,0,0)),p+Vector((.014,0,0)),.033,'Gunmetal',16)
-            arm.rod(p-Vector((.021,0,0)),p-Vector((.014,0,0)),.018,'Titanium',8)
+        boss(arm,1,.612,.633,.261,.343,.040)
     else:
         path = [(-.308,.417,.209,.036,.082),(-.425,.468,.225,.044,.090),
                 (-.552,.517,.240,.034,.067),(-.638,.485,.225,.035,.071),
@@ -572,7 +640,7 @@ def suspension(front):
         upper,lower = (-.20,-.397,.591),(-.262,-.593,.548)
         beam(arm,s,[(-.411,.476,.270,.005,.014),(-.444,.481,.273,.005,.031),
                     (-.579,.506,.273,.005,.030),(-.614,.472,.270,.005,.014)],'Vent')
-    beam(arm,s,path,'Gunmetal')
+        beam(arm,s,path,'Gunmetal')
     boss(arm,s,s*.308,.417,.132,.213,.071)
     boss(arm,s,y,r,.041,.178,.073)
     damper = Panels()
@@ -582,6 +650,10 @@ def suspension(front):
     v = d.normalized().cross(u)
     for p in (a,b):
         damper.rod(p-u*.042,p+u*.042,.030,'Gunmetal',12)
+    if front:
+        boss(damper,1,a.y,a.z,.155,.257,.041)
+        for f in (.065,.205,.745,.90):
+            damper.rod(a+d*f,a+d*(f+.032),.046,'Gunmetal',16)
     damper.rod(a,a+d*.65,.032,'Gunmetal',16)
     damper.rod(a+d*.64,b,.020,'Titanium',12)
     for f in (.11,.84):
@@ -603,24 +675,185 @@ def oval(mesh,center,scale,mat,n=12):
                 for a in angles(n)] for t in (i*1.52/5 for i in range(-5,6))],mat)
 
 
-def cockpit(body):
-    rider = Panels()
-    body.rod((0,-.102,.314),(0,-.405,.814),.147,'Charcoal',12,.126)
-    body.rod((0,.24,.564),(0,.274,.618),.076,'Vent',10)
-    rider.rod((0,-.031,.337),(0,-.249,.726),.116,'Gunmetal',12,.150)
-    oval(rider,(0,-.264,.868),(.117,.133,.128),'Ivory',20)
-    oval(rider,(0,-.201,.879),(.120,.103,.071),'Cover',20)
+HIP = (0,-.104,.342)
+HELMET_BASE = .766
+
+
+def fair_sections(keys,steps=3):
+    # Uniform cubic interpolation of centre, radii and section pitch.
+    for i,(a,b) in enumerate(zip(keys,keys[1:])):
+        p,q = keys[max(i-1,0)],keys[min(i+2,len(keys)-1)]
+        for j in range(steps):
+            t = j/steps
+            yield tuple(x + .5*t*((y-w)+t*((2*w-5*x+4*y-z)+t*(3*(x-y)+z-w)))
+                        for w,x,y,z in zip(p,a,b,q))
+    yield keys[-1]
+
+
+def suit_part(mesh,s,keys,material,n=16,tag=None):
+    # Elliptical sections swept along the joint line, pitch in degrees.
+    rows = []
+    for x,y,z,w,d,deg in fair_sections(keys):
+        a = math.radians(deg)
+        rows.append([(s*(x+w*cos(t)),y-d*sin(t)*sin(a),z+d*sin(t)*cos(a))
+                     for t in angles(n)])
+    mesh.loft(rows,lambda i,j: material(i*2//3,j) if callable(material) else material,
+              tag=(lambda i,j:tag(i*2//3,j)) if tag else None)
+
+
+def mark(mesh,tag,s,word,y,z,w,h,slope,mat):
+    # Clip only against the tagged outward cheek or deltoid.
+    donor = Panels()
+    donor.faces = [(m,g,t) for m,g,t in mesh.faces if g==tag and
+                   s*(t[1]-t[0]).cross(t[2]-t[0]).x>0]
+    for stroke in lettering(word,w,h,-w/2,-h/2,.09):
+        profile = [(y+s*u,z+v+s*u*slope) for u,v in stroke]
+        paint_profile(mesh,donor,{tag},profile,side_projection,(s*.00065,0,0),mat)
+
+
+def helmet(mesh):
+    # Chin guard, visor gasket, panoramic lens and striped crown share rings.
+    rows = []
+    for z,y,w,d in fair_sections([
+            (.766,-.284,.075,.084),(.773,-.278,.094,.114),
+            (.785,-.272,.108,.132),(.805,-.273,.117,.139),
+            (.828,-.276,.123,.138),(.834,-.276,.124,.139),
+            (.860,-.278,.126,.141),(.894,-.280,.127,.142),
+            (.921,-.282,.125,.137),(.927,-.283,.124,.135),
+            (.953,-.285,.116,.122),(.980,-.286,.096,.101),
+            (1.000,-.286,.062,.066),(1.009,-.286,.026,.028),
+            (1.010,-.286,.009,.010)],2):
+        row = []
+        for a in angles(36):
+            cheek = max(0,cos(a))**4
+            chin = max(0,1-abs(z-.803)/.06)
+            row.append((w*sin(a),y+d*cos(a)+.012*cheek*chin,
+                        z-.014*cheek*chin))
+        rows.append(row)
+
+    def finish(i,j):
+        k = min(j,35-j)
+        if i==0:
+            return 'Charcoal'
+        if 4<=i<=8 and k<7:
+            return 'Visor' if 5<=i<=7 and k<6 else 'Charcoal'
+        if i<3:
+            return 'Ivory' if 1<=k<=4 else 'Paint'
+        if i<=9 and 6<=k<=14:
+            return 'Ivory'
+        return 'Ivory' if 3<=min(k,17-k)<=5 else 'Paint'
+
+    mesh.loft(rows,lambda i,j:finish(i//2,j),tag=lambda i,j: 'Helmet' if 6<=i<=21 else None)
     for s in (-1,1):
-        rider.rod((s*.070,-.033,.337),(s*.11,.147,.462),.067,'Charcoal')
-        rider.rod((s*.11,.147,.462),(s*.083,.302,.319),.054,'Gunmetal',8,.04)
-        rider.rod((s*.075,-.125,.767),(s*.055,.052,.423),.022,'Paint')
-        elbow = (s*.184,-.046,.562)
-        hand = (s*.146,.142,.675)
-        rider.rod((s*.125,-.215,.729),elbow,.058,'Gunmetal',10,.044)
-        rider.rod(elbow,hand,.046,'Ivory',10,.032)
-        oval(rider,hand,(.041,.047,.043),'Vent')
-        body.rod((0,.229,.617),hand,.016,'Titanium')
-    return rider
+        mark(mesh,'Helmet',s,'VANDEN',-.303,.881,.103,.019,-.21,'Charcoal')
+        mesh.rod((s*.110,-.215,.879),(s*.117,-.215,.879),.014,'Charcoal',14)
+        mesh.rod((s*.116,-.215,.879),(s*.119,-.215,.879),.009,'Gunmetal',12)
+        # Project the crest onto the forehead, above the visor.
+        for stroke in lettering('V',.042,.030,-.021,-.218):
+            if s==1:
+                top = Panels()
+                top.faces = [(m,g,t) for m,g,t in mesh.faces
+                             if min(v.z for v in t)>.95]
+                paint_profile(mesh,top,{None,'Helmet'},stroke,lambda p:(p.x,p.y),
+                              (0,0,.0007),'Ivory')
+
+
+def torso(mesh):
+    rows = []
+    for z,y,w,d in fair_sections([
+            (.256,-.104,.081,.069),(.282,-.104,.122,.093),
+            (.344,-.104,.135,.102),(.408,-.142,.115,.087),
+            (.485,-.182,.108,.084),(.545,-.219,.122,.095),
+            (.612,-.257,.148,.109),(.659,-.282,.154,.107),
+            (.695,-.296,.136,.086),(.718,-.294,.087,.065),
+            (.726,-.294,.063,.057)]):
+        rows.append([(w*sin(a),y+d*cos(a),z) for a in angles(24)])
+
+    def suit(i,j):
+        k = min(j,23-j)
+        if i<6:
+            return 'Charcoal'
+        if min(k,11-k)<(3 if 10<=i<17 else 2):
+            return 'Ivory'
+        return 'Charcoal' if k in (5,6) else 'Paint'
+
+    mesh.loft(rows,lambda i,j:suit(i*2//3,j),tag=lambda i,j:'Chest' if i>=15 and (j<3 or j>=21) else None)
+    for stroke in lettering('V',.042,.030,-.075,.635):
+        paint_profile(mesh,mesh,{'Chest'},stroke,lambda p:(p.x,p.z),(0,.0008,0),'Paint')
+    suit_part(mesh,1,[(0,-.294,.707,.070,.062,90),(0,-.293,.728,.074,.067,90),
+                      (0,-.290,.744,.069,.063,90),(0,-.287,.793,.059,.058,90)],
+              lambda i,j:'Ivory' if i==2 else 'Charcoal')
+
+
+def limbs(mesh,s,body):
+    # Hip to patella, then tibia to the boot cuff.
+    suit_part(mesh,s,[
+        (.067,-.171,.326,.053,.054,0),(.071,-.115,.333,.072,.081,11),
+        (.077,-.042,.369,.071,.086,26),(.087,.045,.423,.063,.073,31),
+        (.094,.114,.478,.055,.059,24),(.095,.158,.496,.053,.055,2),
+        (.095,.189,.491,.041,.041,-30),(.095,.202,.476,.023,.023,-48)],
+        lambda i,j:'Charcoal' if i>=9 or 1<=j<=6 else
+        ('Ivory' if j in (0,15) and 2<=i<=8 else 'Paint'))
+    suit_part(mesh,s,[
+        (.095,.122,.496,.032,.035,-44),(.095,.156,.482,.053,.061,-53),
+        (.092,.184,.433,.052,.060,-64),(.085,.209,.378,.045,.054,-65),
+        (.077,.234,.326,.034,.041,-61),(.073,.248,.294,.032,.036,-62)],
+        lambda i,j:'Charcoal' if i<3 or 9<=j<=14 else ('Ivory' if j==0 else 'Paint'))
+    suit_part(mesh,s,[
+        (.078,.223,.347,.040,.044,-66),(.077,.227,.338,.042,.047,-66),
+        (.074,.242,.305,.038,.041,-60),(.071,.249,.275,.040,.044,-38),
+        (.071,.264,.262,.043,.042,4),(.071,.290,.280,.045,.036,24),
+        (.071,.310,.304,.039,.029,32),(.071,.322,.318,.026,.020,32)],
+        lambda i,j:'Charcoal' if i==0 or 9<=j<=14 or i>=13 else
+        ('Ivory' if i in (2,3,10,11) else 'Paint'))
+
+    def sleeve(i,j):
+        if i>=11:
+            return 'Paint'
+        if i in (7,8):
+            return 'Ivory'
+        return 'Charcoal' if 6<=j<=11 else 'Paint'
+
+    suit_part(mesh,s,[
+        (.126,-.310,.697,.030,.035,-29),(.152,-.273,.670,.056,.060,-31),
+        (.164,-.230,.643,.056,.060,-33),(.174,-.178,.603,.048,.052,-33),
+        (.181,-.116,.567,.041,.045,-24),(.180,-.075,.552,.042,.043,-6),
+        (.177,-.051,.549,.033,.033,5)],sleeve,
+        tag=lambda i,j:'Badge' if s==1 and i<8 else None)
+    if s==1:
+        mark(mesh,'Badge',1,'28',-.231,.649,.047,.030,-.58,'Ivory')
+    suit_part(mesh,s,[
+        (.182,-.107,.557,.033,.033,1),(.181,-.071,.553,.042,.044,8),
+        (.179,-.017,.569,.044,.048,18),(.173,.044,.590,.036,.038,18),
+        (.165,.096,.608,.029,.030,17),(.163,.117,.614,.032,.033,14)],
+        lambda i,j:'Ivory' if i==8 or (j in (0,1) and 2<i<8) else
+        ('Paint' if j>=10 or i>=8 else 'Charcoal'))
+    # Padded gauntlet and curled fingers close around the upright grip.
+    suit_part(mesh,s,[
+        (.163,.102,.610,.031,.032,12),(.162,.121,.615,.034,.034,8),
+        (.159,.146,.620,.036,.041,2),(.159,.170,.620,.031,.036,0),
+        (.159,.182,.620,.019,.023,0)],
+        lambda i,j:'Paint' if 2<i<6 and j<5 else 'Charcoal',12)
+    for i in range(4):
+        oval(mesh,(s*.156,.176,.595+i*.016),(.026,.013,.009),'Charcoal',8)
+    oval(mesh,(s*.132,.156,.634),(.014,.026,.014),'Paint',8)
+    body.rod((s*.161,.153,.565),(s*.161,.153,.672),.015,'Vent',12)
+    body.rod((s*.161,.153,.571),(s*.08,.246,.543),.013,'Titanium',10)
+
+
+def cockpit(body):
+    mesh = Panels()
+    # Recess the hip into the bolster and sweep the backrest behind the spine.
+    oval(body,(0,-.101,.226),(.128,.121,.038),'Charcoal',20)
+    suit_part(body,1,[(0,-.185,.251,.108,.036,116),(0,-.225,.352,.125,.033,120),
+                      (0,-.303,.496,.132,.034,120),(0,-.397,.658,.142,.033,117),
+                      (0,-.414,.732,.098,.023,100)],'Charcoal')
+    body.rod((0,.242,.526),(0,.261,.557),.095,'Vent',14)
+    torso(mesh)
+    helmet(mesh)
+    for s in (-1,1):
+        limbs(mesh,s,body)
+    return mesh
 
 
 
@@ -644,7 +877,7 @@ def build():
 
     skin, bubble = Panels(), Panels()
     shell(skin,bubble)
-    add('Rider',cockpit(skin),ROAD)
+    add('Rider',cockpit(skin),HIP,angle=65)
     body = add('Body',skin,ROAD)
     add('Canopy',bubble,ROAD,angle=65)
     match_livery_normals(add('Livery',graphics(skin),ROAD),body)
@@ -733,8 +966,38 @@ def lean_clearance(objects):
             yield f"  {name}: {1000*z:.2f}" + (" CONTACT" if z<=0 else "")
 
 
+def helmet_clearance(objects):
+    # No other part of the pilot rises above the helmet skirt. Work in
+    # road coordinates, since Rider's local origin is the hip joint.
+    rider = next(o for o in objects if o.name=='Rider')
+    canopy = next(o for o in objects if o.name=='Canopy')
+    tree = BVHTree.FromPolygons(points(canopy),
+                                [tuple(f.vertices) for f in canopy.data.polygons],
+                                all_triangles=True)
+    verts = points(rider)
+    stack = [tuple(verts[i] for i in f.vertices) for f in rider.data.polygons
+             if max(verts[i].z for i in f.vertices)>=HELMET_BASE-.001]
+    # Distance to a surface changes by at most the distance travelled.
+    # Refine only faces whose centroid bound could improve the minimum.
+    best = math.inf
+    tolerance = .0005
+    while stack:
+        a,b,c = stack.pop()
+        center = (a+b+c)*(1/3)
+        distance = tree.find_nearest(center)[3]
+        best = min(best,distance)
+        reach = max((p-center).length for p in (a,b,c))
+        if distance-reach < best-tolerance:
+            ab,bc,ca = (a+b)*.5,(b+c)*.5,(c+a)*.5
+            stack.extend(((a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca)))
+    return max(0,best-tolerance)
+
+
 def report(objects):
     yield from dimensions(objects)
+    clearance = helmet_clearance(objects)
+    yield (f"Helmet-to-canopy clearance: at least {clearance*1000:.1f} mm "
+           + ("PASS" if clearance>=.025 else "BELOW 25 mm"))
     yield from check_front_clearance(objects)
     yield from lean_clearance(objects)
     total = 0

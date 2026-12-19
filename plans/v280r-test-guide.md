@@ -32,7 +32,10 @@ Pick it with **Vehicle: Motorcycle** in Quick Race, Time Trial, Free Roam or the
 3. **High-speed sweepers** on Ringward Dome's banking: the bike should lean into the bank and hold the line flat out.
 4. **Sense of speed** in the chase and low chase views above 250 km/h. Say if you want more camera bank, more
    widening or stronger speed streaks.
-5. **Model**: watch the front wheel steer and the swingarms move over kerbs; check the canopy and rider.
+5. **Model (rider and front-end pass)**: the rider is now the full racing-suit driver from the turnaround (burgundy,
+   ivory and charcoal suit, Vanden helmet with a dark visor, number 28), seated under the canopy and leaning with the
+   bike. The front end is reworked: a chunkier swingarm, a steering upright plate with linkage, and a gold coil-over
+   shock. Watch the front wheel steer and the suspension work over kerbs.
 6. Hard braking from top speed: the bike should dive slightly and stop straight.
 
 ## Tuning
