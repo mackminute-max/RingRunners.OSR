@@ -37,9 +37,9 @@ namespace BurnWindow
             ("Full stick at 30 m/s", Kind.Steering, 0),
             ("Whoops at 80 km/h", Kind.Whoops, 0),
             ("Hot lap, Copper Ridge", Kind.Lap, GroundCourse.CopperRidgeIndex),
-            ("Hot lap, oval", Kind.Lap, 1),
+            ("Hot lap, Ringward Dome (banked)", Kind.Lap, GroundCourse.RingwardDomeIndex),
             ("Hot lap, Grand Prix", Kind.Lap, 2),
-            ("Rival race, Copper Ridge, hard", Kind.Race, GroundCourse.CopperRidgeIndex)
+            ("Rival race, Ringward Dome, hard", Kind.Race, GroundCourse.RingwardDomeIndex)
         };
 
         private sealed class Result
@@ -50,6 +50,9 @@ namespace BurnWindow
             internal float Bounce = float.NaN, Planted, Pitch;
             internal bool WhoopsClean;
             internal readonly float[] Laps = new float[3];
+            // The deepest any drawn tyre sank into the road over the hot laps (metres), and where.
+            internal float Sink;
+            internal string SinkAt = "";
         }
 
         private static readonly int[] Field = { 3, 7, 2, 1 };
@@ -329,6 +332,15 @@ namespace BurnWindow
                 return;
             }
             car.Step(GroundTimeTrial.Guide(course, car, station, false, HotLapPace), dt);
+            for (int i = 0; i < car.WheelCount; i++)
+            {
+                float sink = car.WheelSink(i);
+                if (sink > results[carIndex].Sink)
+                {
+                    results[carIndex].Sink = sink;
+                    results[carIndex].SinkAt = FormattableString.Invariant($"{Tests[test].Name} wheel {i} station {station:F0}");
+                }
+            }
         }
 
         private void StepRace(float dt)
@@ -471,6 +483,9 @@ namespace BurnWindow
             for (int i = 0; i < offroad.Laps.Length; i++)
                 Check(!float.IsInfinity(offroad.Laps[i]), FormattableString.Invariant(
                     $"Offroad hot lap {i + 1}: {offroad.Laps[i]:F2} s clean (Sports {sports.Laps[i]:F2} s)"));
+            for (int i = 0; i < results.Length; i++)
+                Check(results[i].Sink < .03f, FormattableString.Invariant(
+                    $"{Cars[i].Name} tyres stay out of the road on banks and crests: deepest {results[i].Sink * 100f:F1} cm ({results[i].SinkAt})"));
             bool passed = failures == 0;
             if (passed)
                 Debug.Log("GROUND CLASS: SMOKE PASS.");

@@ -13,6 +13,9 @@ namespace BurnWindow
     {
         bool IsSurface(Collider collider);
         float Grip(Collider collider);
+        // The surface at one point of a collider. Courses with one grip per collider keep this default;
+        // the offroad terrain blends its painted layers.
+        SurfaceSample SurfaceAt(Collider collider, Vector3 point) => SurfaceSample.Grippy(Grip(collider));
     }
 
     internal interface IGroundVehicle
@@ -39,6 +42,8 @@ namespace BurnWindow
         private const float HandbrakeReleaseSeconds = .14f;
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private readonly IGroundSurface course;
+        // Loose-surface grip and air levelling only apply off road; tarmac circuits keep their tuned handling.
+        private readonly bool looseGround;
         private readonly GroundTuning tuningOverride;
         private GroundHandlingProfile profile;
         private readonly GroundCarRig rig;
@@ -48,7 +53,7 @@ namespace BurnWindow
         private float shiftTimer;
         private float steering;
         private float handbrakeRelease, slideRecovery;
-        private float airTime, jumpFeedback;
+        private float airTime, jumpFeedback, airborne;
         private int gear;
         private bool reverse;
         // +1 while drifting with the nose swung to the right, -1 to the left, 0 with grip.
@@ -58,6 +63,10 @@ namespace BurnWindow
         {
             internal Vector3 Mount, Point, Normal;
             internal float Length, Load, Surface, Omega, Angle, Steer, ShownSteer, SlipDegrees;
+            internal float Drag, Roughness;
+            // The drawn suspension length: never lets the tyre's circle or its width sink into the ground.
+            internal float Shown;
+            internal SurfaceKind Kind;
         }
 
         public Rigidbody Body { get; }
@@ -79,12 +88,14 @@ namespace BurnWindow
         internal bool Drifting => driftDirection != 0f;
         internal bool Arcade => profile.Arcade;
         internal float CorneringScale => profile.CorneringScale;
+        internal float LooseSurfaceGrip => profile.LooseSurfaceGrip;
         internal float BrakingScale => profile.BrakingScale;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null, GroundCarRig rig = null)
         {
             this.course = course;
+            looseGround = course is GroundCourse { IsOffroad: true };
             this.tuningOverride = tuningOverride;
             this.wheelModels = wheelModels;
             this.rig = rig;
@@ -130,7 +141,7 @@ namespace BurnWindow
             Body.angularVelocity = Vector3.zero;
             gear = 0;
             steering = shiftTimer = RearSlip = driftDirection = 0f;
-            handbrakeRelease = slideRecovery = airTime = jumpFeedback = 0f;
+            handbrakeRelease = slideRecovery = airTime = jumpFeedback = airborne = 0f;
             reverse = false;
             EngineRpm = profile.IdleRpm;
             Contacts = 0;
@@ -140,7 +151,7 @@ namespace BurnWindow
             {
                 wheel.Angle = wheel.Steer = wheel.ShownSteer = wheel.Load = 0f;
                 wheel.Omega = speed / profile.WheelRadius;
-                wheel.Length = profile.ResetSuspensionLength;
+                wheel.Length = wheel.Shown = profile.ResetSuspensionLength;
             }
         }
 
@@ -183,6 +194,7 @@ namespace BurnWindow
                     Contacts++;
             }
             GroundSession.ApplyContactWeight(Body, Contacts, wheels.Length);
+            airborne = Contacts == 0 ? airborne + dt : 0f;
             if (SampleHaptics)
                 SampleDrivingFeedback(input, signedSpeed, previousContacts, dt);
             else
@@ -223,6 +235,13 @@ namespace BurnWindow
             if (Contacts >= 3 && assistTorque != 0f)
                 Body.AddTorque(up * assistTorque);
             Body.AddForce(-Body.linearVelocity * (profile.LinearDrag + profile.QuadraticDrag * Speed));
+            // Loose ground and the methane ford drag the car down through its tyres.
+            float rolling = 0f;
+            foreach (Wheel wheel in wheels)
+                if (wheel.Load > 0f)
+                    rolling += wheel.Drag * .25f;
+            if (rolling > 0f)
+                Body.AddForce(-Vector3.ProjectOnPlane(Body.linearVelocity, up) * rolling, ForceMode.Acceleration);
             if (Contacts > 1)
             {
                 Body.AddForce(-up * (profile.Downforce * Speed * Speed));
@@ -249,13 +268,31 @@ namespace BurnWindow
             return Mathf.Clamp(steering, -needed, needed);
         }
 
+        // Grip under an axle relative to asphalt, with offroad tyres winning back some of what loose ground takes.
+        private float AxleGrip(int left, int right)
+        {
+            if (!looseGround)
+                return 1f;
+            Wheel a = wheels[left], b = wheels[right];
+            float grip = a.Load > 0f && b.Load > 0f ? (a.Surface + b.Surface) * .5f :
+                a.Load > 0f ? a.Surface : b.Load > 0f ? b.Surface : GroundSurfaces.AsphaltGrip;
+            float relative = Mathf.Min(1f, grip / GroundSurfaces.AsphaltGrip);
+            return 1f - (1f - relative) * (1f - profile.LooseSurfaceGrip);
+        }
+
+        // The surface the car is on, as the arcade handling sees it: 1 on asphalt, less on loose ground.
+        internal float SurfaceGrip => (AxleGrip(0, 1) + AxleGrip(2, 3)) * .5f;
+
         private void ArcadeHandling(GroundInput input, GroundTuning tuning, Vector3 up, Vector3 forward, float signedSpeed,
             float dt)
         {
             if (Contacts < 3)
             {
                 if (Contacts == 0)
+                {
                     driftDirection = 0f;
+                    LevelInAir(up, forward, dt);
+                }
                 return;
             }
 
@@ -266,8 +303,11 @@ namespace BurnWindow
             float slide = speed > 3f ? -Vector3.SignedAngle(heading, travel, up) : 0f;
             bool backwards = signedSpeed < 0f;
             float gravityScale = ArcadeGravityScale;
+            // Loose ground: less traction, braking and cornering grip, and a lazier nose, so the car slides.
+            float frontGrip = AxleGrip(0, 1), rearGrip = AxleGrip(2, 3);
+            float surface = (frontGrip + rearGrip) * .5f;
 
-            float thrust = profile.ArcadeThrust * tuning.Get(GroundChannel.Power) * gravityScale;
+            float thrust = profile.ArcadeThrust * tuning.Get(GroundChannel.Power) * gravityScale * Mathf.Min(1f, surface * 1.12f);
             if (!reverse && signedSpeed > -1f && input.Throttle > 0f)
             {
                 float fade = Mathf.Clamp01((profile.ArcadeThrustTopSpeed - speed) / 30f);
@@ -275,9 +315,15 @@ namespace BurnWindow
                 Body.AddForce(push * (input.Throttle * thrust * fade), ForceMode.Acceleration);
             }
             if (input.Brake > 0f && speed > 1f)
-                Body.AddForce(-travel / speed * (input.Brake * profile.ArcadeBrakeBoost * gravityScale *
+            {
+                Body.AddForce(-travel / speed * (input.Brake * profile.ArcadeBrakeBoost * gravityScale * surface *
                     Mathf.Clamp01(speed / 5f)), ForceMode.Acceleration);
+                // The grippier side brakes harder and pulls the nose towards it.
+                float pull = (AxleGrip(1, 3) - AxleGrip(0, 2)) * input.Brake * Mathf.InverseLerp(5f, 25f, speed);
+                Body.AddTorque(up * (pull * 1.6f * gravityScale), ForceMode.Acceleration);
+            }
 
+            float lateral = profile.ArcadeLateralAcceleration * surface;
             float lockDegrees = profile.ArcadeSteeringLock * tuning.Get(GroundChannel.Steering);
             float command = Mathf.Clamp(steering / Mathf.Max(1f, lockDegrees), -1f, 1f);
             UpdateDrift(input, command, speed, slide, backwards);
@@ -290,7 +336,7 @@ namespace BurnWindow
                 float amount = Mathf.InverseLerp(-.6f, 1f, into);
                 float targetSlide = profile.DriftMaxSlipDegrees * amount;
                 float pathRate = Mathf.Lerp(.1f, 1f, amount) * driftDirection *
-                    Mathf.Min(1.5f, .8f * profile.ArcadeLateralAcceleration * gravityScale / Mathf.Max(8f, speed));
+                    Mathf.Min(1.5f, .8f * lateral * gravityScale / Mathf.Max(8f, speed));
                 if (speed > 1f)
                     Body.AddForce(Quaternion.AngleAxis(pathRate * Mathf.Rad2Deg * dt, up) * travel - travel,
                         ForceMode.VelocityChange);
@@ -301,18 +347,32 @@ namespace BurnWindow
                 // A spin or a knock that leaves the car mostly sideways is left to the tires.
                 if (Mathf.Abs(slide) > 100f && !backwards)
                     return;
-                targetYaw = command * ArcadeMaxTurnRate(speed, lockDegrees) * (backwards ? -1f : 1f);
+                // A slippery rear axle lets the nose come round further than the path.
+                float rotation = 1f + Mathf.Clamp(frontGrip - rearGrip, 0f, .4f) * .8f;
+                targetYaw = command * ArcadeMaxTurnRate(speed, lockDegrees) * (backwards ? -1f : 1f) * rotation;
                 Vector3 wanted = (backwards ? -heading : heading) * speed;
                 if (speed > 3f && !input.Handbrake)
                 {
-                    float turn = profile.ArcadeLateralAcceleration * gravityScale / Mathf.Max(4f, speed) * dt;
+                    float turn = lateral * gravityScale / Mathf.Max(4f, speed) * dt;
                     Body.AddForce(Vector3.RotateTowards(travel, wanted, turn, 0f) - travel, ForceMode.VelocityChange);
                 }
             }
 
-            float grip = Mathf.InverseLerp(.5f, 4f, speed);
+            float grip = Mathf.InverseLerp(.5f, 4f, speed) * Mathf.Lerp(.55f, 1f, surface);
             float push2 = Mathf.Clamp((targetYaw - yawRate) * profile.ArcadeYawResponse, -14f, 14f) * gravityScale;
             Body.AddTorque(up * (push2 * grip), ForceMode.Acceleration);
+        }
+
+        // In the air, an arcade car with levelling eases its pitch and roll towards level, so it lands on its wheels.
+        private void LevelInAir(Vector3 up, Vector3 forward, float dt)
+        {
+            if (!looseGround || profile.AirLevelling <= 0f || airborne < .12f)
+                return;
+            Vector3 level = Vector3.Cross(up, Vector3.up);
+            Vector3 spin = Body.angularVelocity;
+            Vector3 yaw = Vector3.Project(spin, up);
+            Vector3 correction = level * 3.2f - (spin - yaw) * 1.6f;
+            Body.AddTorque(correction * profile.AirLevelling, ForceMode.Acceleration);
         }
 
         // R1 while steering starts a drift. It ends when the car is straightened out, counter-steered or too slow.
@@ -486,7 +546,9 @@ namespace BurnWindow
             float weightSum = 0f;
             Vector3 normal = Vector3.zero;
             Vector3 point = Vector3.zero;
-            float surface = 0f;
+            float surface = 0f, drag = 0f, roughness = 0f;
+            SurfaceKind kind = SurfaceKind.Asphalt;
+            float kindWeight = -1f;
 
             // Sample the center and both ends of the footprint so painted curbs do not act like steps.
             for (int sample = -1; sample <= 1; sample++)
@@ -512,7 +574,15 @@ namespace BurnWindow
                 length += Mathf.Max(0f, hit.distance - profile.WheelRadius - profile.ContactRayStartHeight) * weight;
                 point += hit.point * weight;
                 normal += hit.normal * weight;
-                surface += course.Grip(hit.collider) * weight;
+                SurfaceSample found = course.SurfaceAt(hit.collider, hit.point);
+                surface += found.Grip * weight;
+                drag += found.Drag * weight;
+                roughness += found.Roughness * weight;
+                if (weight > kindWeight)
+                {
+                    kind = found.Kind;
+                    kindWeight = weight;
+                }
             }
 
             wheel.Length = weightSum > 0f ? length / weightSum : profile.SuspensionTravel;
@@ -523,14 +593,16 @@ namespace BurnWindow
             wheel.Point = point / weightSum;
             wheel.Normal = normal.normalized;
             wheel.Surface = surface / weightSum;
+            wheel.Drag = drag / weightSum;
+            wheel.Roughness = roughness / weightSum;
+            wheel.Kind = kind;
             float vertical = Vector3.Dot(Body.GetPointVelocity(mount), wheel.Normal);
             float spring = profile.SpringRate * (profile.SuspensionTravel - wheel.Length) +
                 profile.BumpStopRate * Mathf.Max(0f, profile.BumpStopLength - wheel.Length);
             wheel.Load = Mathf.Clamp(spring - profile.DamperRate * vertical, 0f, profile.MaxSuspensionLoad);
             if (SampleHaptics && wheel.Load > 0f)
             {
-                float roughness = 1f - Mathf.InverseLerp(.6f, 1.37f, wheel.Surface);
-                RoadVibration = Mathf.Max(RoadVibration, Mathf.Clamp01(.4f * roughness + .3f * Mathf.Abs(vertical)));
+                RoadVibration = Mathf.Max(RoadVibration, Mathf.Clamp01(.4f * wheel.Roughness + .3f * Mathf.Abs(vertical)));
             }
         }
 
@@ -731,12 +803,90 @@ namespace BurnWindow
             RoadVibration = Mathf.Max(RoadVibration * Mathf.InverseLerp(.6f, 12f, Speed), jumpFeedback);
         }
 
+        internal int WheelCount => wheels.Length;
+
+        // Where a wheel touches the ground, for tyre tracks and dust. False while it is in the air.
+        internal bool WheelContact(int index, out Vector3 point, out Vector3 normal, out float slip, out SurfaceKind kind,
+            out float load)
+        {
+            Wheel wheel = wheels[index];
+            point = wheel.Point;
+            normal = wheel.Normal;
+            kind = wheel.Kind;
+            load = wheel.Load;
+            slip = Mathf.Abs(wheel.SlipDegrees);
+            return wheel.Load > 0f;
+        }
+
+        // How far the suspension at a wheel is compressed: 0 fully extended, 1 at the bump stop end of travel.
+        internal float Compression(int index) => 1f - Mathf.Clamp01(wheels[index].Shown / profile.SuspensionTravel);
+
+        // The drawn suspension length for a wheel with the body at this pose. The physics averages the footprint at
+        // the start of the step, which lets a tyre's leading edge or outer shoulder dip into a crest, a dip's far
+        // face or a bank, and lags a landing by a step; the drawn wheel looks again under the tyre's arc and across
+        // its width at the pose being drawn, and is lifted (into the arch on a hard landing) rather than sink.
+        private float DrawnLength(Wheel wheel, Vector3 position, Quaternion rotation)
+        {
+            Vector3 up = rotation * Vector3.up, forward = rotation * Vector3.forward, side = rotation * Vector3.right;
+            Vector3 mount = position + rotation * wheel.Mount;
+            float radius = profile.WheelRadius, clear = float.PositiveInfinity;
+            Probe(mount, up, Vector3.zero, radius, ref clear);
+            foreach (float f in new[] { .35f, .7f, .93f })
+            {
+                float drop = Mathf.Sqrt(radius * radius - f * f * radius * radius);
+                Probe(mount, up, forward * (f * radius), drop, ref clear);
+                Probe(mount, up, -forward * (f * radius), drop, ref clear);
+            }
+            Probe(mount, up, side * (radius * .42f), radius, ref clear);
+            Probe(mount, up, -side * (radius * .42f), radius, ref clear);
+            return Mathf.Clamp(Mathf.Min(wheel.Length, clear), -.16f, profile.SuspensionTravel);
+        }
+
+        // Lowers clear to keep the tyre above the ground found at mount + offset, drop: how far below the wheel's
+        // centre the tyre's surface sits there.
+        private void Probe(Vector3 mount, Vector3 up, Vector3 offset, float drop, ref float clear)
+        {
+            Vector3 origin = mount + offset + up * profile.ContactRayStartHeight;
+            int count = Physics.RaycastNonAlloc(origin, -up, hits,
+                profile.SuspensionTravel + profile.WheelRadius + profile.ContactRayStartHeight, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (course.IsSurface(hits[i].collider))
+                    clear = Mathf.Min(clear, hits[i].distance - profile.ContactRayStartHeight - drop);
+        }
+
+        // How far the drawn tyre sinks into the ground at its worst point (metres): checked over its lower arc and
+        // across its width, independently of how the drawn position was found. For the clipping checks.
+        internal float WheelSink(int index)
+        {
+            Wheel wheel = wheels[index];
+            if (wheel.Load <= 0f && wheel.Length >= profile.SuspensionTravel)
+                return 0f;
+            Vector3 up = Body.rotation * Vector3.up, forward = Body.rotation * Vector3.forward, side = Body.rotation * Vector3.right;
+            Vector3 centre = Body.position + Body.rotation * (wheel.Mount - Vector3.up * DrawnLength(wheel, Body.position, Body.rotation));
+            float radius = profile.WheelRadius, worst = 0f;
+            for (int a = -3; a <= 3; a++)
+            {
+                float angle = a * 22f * Mathf.Deg2Rad;
+                for (int w = -1; w <= 1; w++)
+                {
+                    Vector3 origin = centre + forward * (radius * Mathf.Sin(angle)) + side * (w * radius * .38f) + up * (radius + .3f);
+                    int count = Physics.RaycastNonAlloc(origin, -up, hits, 2f * radius + .6f, ~0, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < count; i++)
+                        if (course.IsSurface(hits[i].collider))
+                            worst = Mathf.Max(worst, radius * Mathf.Cos(angle) - (hits[i].distance - radius - .3f));
+                }
+            }
+            return worst;
+        }
+
         public void DrawWheels(Transform[] models)
         {
             for (int i = 0; i < wheels.Length; i++)
             {
                 Wheel wheel = wheels[i];
-                models[i].localPosition = wheel.Mount - Vector3.up * wheel.Length;
+                // Drawn at the interpolated pose the model is rendered at.
+                wheel.Shown = DrawnLength(wheel, Body.transform.position, Body.transform.rotation);
+                models[i].localPosition = wheel.Mount - Vector3.up * wheel.Shown;
                 models[i].localRotation = Quaternion.Euler(0f, wheel.ShownSteer, 0f) * Quaternion.Euler(wheel.Angle, 0f, 0f);
             }
         }

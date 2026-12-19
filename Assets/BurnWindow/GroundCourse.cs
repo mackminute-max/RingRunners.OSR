@@ -12,6 +12,7 @@ namespace BurnWindow
         internal const int CopperRidgeIndex = 0;
         internal const int RingwardDomeIndex = 3;
         internal const int KrakenIndex = 2;
+        internal const int DunehammerIndex = 4;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
@@ -84,6 +85,27 @@ namespace BurnWindow
                 frames[i] = new Frame(positions[i], Quaternion.LookRotation(tangent) * Quaternion.Euler(0, 0, tilts[i]));
             }
 
+            signalOff = Material(new Color(.16f, .22f, .19f));
+            signalOn = Material(new Color(.36f, 1f, .61f));
+            signalOn.EnableKeyword("_EMISSION");
+            signalOn.SetColor("_EmissionColor", new Color(.38f, 1f, .61f) * .85f);
+            if (Layout.Offroad)
+            {
+                // Dunehammer: generated terrain and the offroad kit instead of a paved road (DunehammerCourse.cs).
+                for (int i = 0; i < Markers; i++)
+                    GateStations[i] = Layout.Markers[i];
+                signals = BuildOffroad(root);
+                for (int i = 0; i < Markers; i++)
+                {
+                    Frame frame = Sample(GateStations[i]);
+                    // Tall timing planes, so a car bouncing over the rough ground still crosses them.
+                    Gates[i] = new RaceGate(frame.At(0f, 3.2f), Vector3.ProjectOnPlane(frame.Forward, Vector3.up).normalized,
+                        RoadHalf * 2f + 3f, 9f);
+                }
+                Camera = offroadCamera;
+                return;
+            }
+
             bool dome = Layout.Dome;
             var road = dome ? Textured("VesperAsphalt", new Color(.105f, .108f, .115f)) : Material(new Color(.115f, .149f, .15f));
             var gravel = dome ? Textured("VesperConcrete", new Color(.47f, .43f, .40f), 4f) : Material(new Color(.46f, .276f, .19f));
@@ -92,10 +114,6 @@ namespace BurnWindow
             var amber = Material(new Color(.90f, .50f, .19f));
             var steel = Material(new Color(.18f, .245f, .233f));
             var concrete = Material(new Color(.57f, .47f, .37f));
-            signalOff = Material(new Color(.16f, .22f, .19f));
-            signalOn = Material(new Color(.36f, 1f, .61f));
-            signalOn.EnableKeyword("_EMISSION");
-            signalOn.SetColor("_EmissionColor", new Color(.38f, 1f, .61f) * .85f);
 
             asphalt = Strip(root, "Banked asphalt", -RoadHalf, RoadHalf, 0f, 0f, road, true);
             leftShoulder = Strip(root, "Left gravel shoulder", -Shoulder, -RoadHalf, 0f, 0f, gravel, true);
@@ -228,7 +246,7 @@ namespace BurnWindow
             return station;
         }
 
-        public bool IsSurface(Collider collider) =>
+        public bool IsSurface(Collider collider) => IsOffroad ? IsOffroadSurface(collider) :
             collider == asphalt || collider == leftShoulder || collider == rightShoulder ||
             collider == runoffLeft || collider == runoffRight || collider == ground;
         public float Grip(Collider collider) => collider == asphalt ? 1.37f :

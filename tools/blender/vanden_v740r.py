@@ -757,26 +757,33 @@ def suspension(frame,s,y):
             arm.rod((s*root_x,y,.531),(s*.964,y,.5),.021,'Cover')
         parts.append(('Upper' if upper else 'Lower',pivot,arm))
 
+    # The coilover comes in three parts so it can compress in Unity: the body hangs from the top mount
+    # (Damper, origin at the top eye), the shaft and its spring perch ride on the lower arm (Rod, origin at
+    # the bottom eye) and the coil (Spring, origin at its upper seat) stretches between the two seats.
     damper = Panels()
+    rod = Panels()
+    coil = Panels()
     top = Vector((s*.558,y,1.37) if rear else (s*.389,y,1.298))
     bottom = Vector((s*foot,y,.49-.039*(foot-root_x)/(.935-root_x)))
     axis = bottom-top
     u = Vector((0,1,0))
     v = axis.normalized().cross(u)
     frame.rod((s*(.625 if rear else .31),y,top.z-.048),top,.056,'Gunmetal')
-    for a,b,r,mat in [(0,.69,.048,'Titanium'),(.68,.96,.027,'Titanium'),
-                      (.065,.14,.062,'Gunmetal'),(.135,.166,.069,'Gold'),
-                      (.695,.738,.067,'Gunmetal'),(.917,1,.04,'Cover')]:
-        damper.rod(top+a*axis,top+b*axis,r,mat,10)
-    damper.rod(bottom-.054*u,bottom+.054*u,.037,'Titanium')
+    for a,b,r,mat,part in [(0,.69,.048,'Titanium',damper),(.68,.96,.027,'Titanium',rod),
+                           (.065,.14,.062,'Gunmetal',damper),(.135,.166,.069,'Gold',damper),
+                           (.695,.738,.067,'Gunmetal',rod),(.917,1,.04,'Cover',rod)]:
+        part.rod(top+a*axis,top+b*axis,r,mat,10)
+    rod.rod(bottom-.054*u,bottom+.054*u,.037,'Titanium')
     spring = []
     for i in range(61):
         t = tau*i/10
         radial = u*cos(t)+v*sin(t)
         p = top+axis*(.165+.536*i/60)+.063*radial
         spring.append([p+.012*(radial*cos(a)+axis.normalized()*sin(a)) for a in angles(5)])
-    damper.loft(spring,'Paint')
+    coil.loft(spring,'Paint')
     parts.append(('Damper',top,damper))
+    parts.append(('Rod',bottom,rod))
+    parts.append(('Spring',top+.165*axis,coil))
     return parts
 
 
@@ -956,7 +963,7 @@ def build():
             corner = axle+side
             add('Wheel_'+corner,wheel,(s*HALF_TRACK,y,WHEEL_R),True)
             for name,pivot,mesh in suspension(frame,s,y):
-                add('Susp_'+corner+'_'+name,mesh,pivot,angle=78 if name=='Damper' else 48)
+                add('Susp_'+corner+'_'+name,mesh,pivot,angle=78 if name in ('Damper','Rod','Spring') else 48)
         add('Spare_'+side,wheel,(s*SPARE_X,SPARE_Y,SPARE_Z),True)
     add('Chassis',frame)
     bpy.context.view_layer.objects.active = body

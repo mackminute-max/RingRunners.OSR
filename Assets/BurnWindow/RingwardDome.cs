@@ -843,7 +843,7 @@ namespace BurnWindow
         }
 
         // A 24-bit BMP; the project leaves out Unity's image encoders.
-        private static byte[] Bitmap(Texture2D texture)
+        internal static byte[] Bitmap(Texture2D texture)
         {
             Color32[] colors = texture.GetPixels32();
             int width = texture.width, height = texture.height, row = (width * 3 + 3) & ~3;
