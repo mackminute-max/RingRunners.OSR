@@ -61,6 +61,7 @@ New FBX files need Read/Write enabled in their import settings (copy an existing
 `vanden_v280r.py` builds the Vanden V-280R enclosed racing motorcycle, from Mack's V-280R handoff: a compact
 teardrop body with a set-in smoked canopy and seated rider, 0.36 / 0.37 m wheels on fat crowned tyres
 (0.30 / 0.38 m wide), 1.59 m wheelbase, hub-centre front steering (12 degree rake) and a single-sided rear arm.
+Pass 4 adds the full rider from Mack's turnaround (object `Rider`, origin at the hip pivot, suit in the Paint, Livery and Charcoal materials, visor `V280R_Visor`) and reworks the front swingarm, steering upright, linkage and coil-over.
 
     bash tools/blender/run_blender.sh tools/blender/vanden_v280r.py <scratch-dir> --render --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V280R.fbx"
 
