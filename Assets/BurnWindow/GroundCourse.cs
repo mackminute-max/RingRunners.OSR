@@ -11,9 +11,17 @@ namespace BurnWindow
         internal const int KrakenIndex = 0;
         internal const int RingwardDomeIndex = 1;
         internal const int DunehammerIndex = 2;
+        // The offroad courses from OffroadPlan, after Dunehammer.
+        internal const int SelkDropIndex = 3;
+        internal const int LigeiaKnotIndex = 4;
+        internal const int HoteiRingIndex = 5;
+        internal const int XanaduTraverseIndex = 6;
+        internal const int BeletCrossingIndex = 7;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
-        private const int Markers = 9;
+        // Paved courses spread nine timing markers round the lap; offroad courses place their own zone gates.
+        private const int PavedMarkers = 9;
+        private int Markers => GateStations.Length;
         private readonly Frame[] frames;
         private readonly float[] distances;
         private readonly Collider asphalt;
@@ -22,15 +30,16 @@ namespace BurnWindow
         private readonly MeshRenderer[][] signals;
         private readonly Material signalOff, signalOn;
         private int lit = -1;
-        internal readonly float[] GateStations = new float[Markers];
-        internal readonly RaceGate[] Gates = new RaceGate[Markers];
+        internal readonly float[] GateStations;
+        internal readonly RaceGate[] Gates;
         internal float Length => distances[^1];
         internal Camera Camera { get; }
         internal GroundLayout Layout { get; }
         internal bool Closed => Layout.Closed;
         internal string Title => Layout.Name;
         internal float RoadHalf => Layout.RoadHalf;
-        internal float MissRadius => Closed ? 40f : float.PositiveInfinity;
+        // Only a crossing near the gate counts as a miss: winding courses pass the far reaches of a gate's plane elsewhere.
+        internal float MissRadius => Closed || Layout.Offroad ? 40f : float.PositiveInfinity;
         private float Shoulder => Layout.RoadHalf + 5.2f;
 
         internal readonly struct Frame
@@ -53,6 +62,9 @@ namespace BurnWindow
         internal GroundCourse(Transform root, int index = RingwardDomeIndex)
         {
             Layout = GroundLayout.Get(index);
+            int markers = Layout.Markers?.Length ?? PavedMarkers;
+            GateStations = new float[markers];
+            Gates = new RaceGate[markers];
             Vector3[] points = Layout.Points;
             float[] bank = Layout.Bank;
             int sections = Closed ? points.Length : points.Length - 1;
@@ -89,7 +101,7 @@ namespace BurnWindow
             signalOn.SetColor("_EmissionColor", new Color(.38f, 1f, .61f) * .85f);
             if (Layout.Offroad)
             {
-                // Dunehammer: generated terrain and the offroad kit instead of a paved road (DunehammerCourse.cs).
+                // Offroad: generated terrain and the offroad kit instead of a paved road (OffroadCourse.cs).
                 for (int i = 0; i < Markers; i++)
                     GateStations[i] = Layout.Markers[i];
                 signals = BuildOffroad(root);

@@ -4,21 +4,23 @@ using UnityEngine.Rendering;
 
 namespace BurnWindow
 {
-    // Dunehammer (plans/offroad-course.md): the offroad course on a generated Unity Terrain, dressed with the offroad
-    // kit from tools/blender/rr_offroad_kit.py and some of the trackside kit, under Titan's amber haze, by day or night.
+    // The offroad courses (Dunehammer and the courses in OffroadPlan): a generated Unity Terrain dressed with the
+    // offroad kit from tools/blender/rr_offroad_kit.py and some of the trackside kit, under Titan's amber haze, by day
+    // or night. Everything a course has in particular comes from its OffroadPlan.
     internal sealed partial class GroundCourse
     {
-        private DunehammerTerrain offroadTerrain;
+        private OffroadGround offroadTerrain;
         private TerrainCollider terrainCollider;
         private readonly Dictionary<Collider, SurfaceKind> drivable = new();
         private float[] centreGrip;
         private Vector3 sunDirection;
 
         internal bool IsOffroad => Layout.Offroad;
+        internal OffroadPlan Plan => Layout.Plan;
         internal OffroadEffects Effects { get; private set; }
         internal int MissingOffroadAssets { get; private set; }
         internal Terrain OffroadTerrain { get; private set; }
-        internal DunehammerTerrain DuneGround => offroadTerrain;
+        internal OffroadGround DuneGround => offroadTerrain;
 
         public SurfaceSample SurfaceAt(Collider collider, Vector3 point)
         {
@@ -55,38 +57,45 @@ namespace BurnWindow
             return sample;
         }
 
+        // A station on the route: round the lap on a circuit, held to the ends on a point-to-point.
+        internal float RouteStation(float station) => Closed ? Mathf.Repeat(station, Length) : Mathf.Clamp(station, 0f, Length);
+
         // Grip along the course centre relative to asphalt, for the AI's braking and cornering plans.
         internal float CentreGrip(float station)
         {
             if (centreGrip == null)
                 return 1f;
-            station = Mathf.Repeat(station, Length);
+            station = RouteStation(station);
             int index = System.Array.BinarySearch(distances, station);
             return centreGrip[Mathf.Clamp(index >= 0 ? index : ~index, 0, centreGrip.Length - 1)];
         }
 
-        // The speed a careful driver arrives at: the gully jump is sized for 29 m/s, the ford drags, and the ice pan
-        // ends in a bend.
+        // The speed a careful driver arrives at: tabletops are sized for their design speed, kickers want a little
+        // less, fords drag, an ice pan ends in a bend and a crest throws a car that takes it too fast.
         internal float AdvisedSpeed(float station)
         {
             if (!IsOffroad)
                 return float.PositiveInfinity;
-            station = Mathf.Repeat(station, Length);
-            float lipEntry = DunehammerTerrain.GullyLip - DunehammerTerrain.GullyRampLength;
-            if (station > lipEntry - 4f && station < DunehammerTerrain.GullyLip + 2f)
-                return DunehammerTerrain.GullyDesignSpeed;
-            float kicker = DunehammerTerrain.KickerLip - DunehammerTerrain.KickerRampLength;
-            if (station > kicker - 4f && station < DunehammerTerrain.KickerLip + 2f)
-                return 31f;
-            if (Mathf.Abs(station - DunehammerTerrain.FordStation) < 18f)
-                return 24f;
-            // Off the ice into the canyon bend: scrub the speed while still on the ice.
-            if (station > DunehammerTerrain.IcePanEnd - 45f && station < DunehammerTerrain.IcePanEnd + 20f)
-                return 22f;
-            // Over the Hammer crest without flying too far.
-            if (station > DunehammerTerrain.CrestStation - 14f && station < DunehammerTerrain.CrestStation + 3f)
-                return 36f;
-            return float.PositiveInfinity;
+            OffroadPlan plan = Plan;
+            station = RouteStation(station);
+            float advised = float.PositiveInfinity;
+            foreach (OffroadPlan.Jump jump in plan.Jumps)
+            {
+                float entry = jump.Lip - jump.RampLength;
+                if (station > entry - 4f && station < jump.Lip + 2f)
+                    advised = Mathf.Min(advised, jump.Speed);
+            }
+            if (!float.IsNaN(plan.Ford) && Mathf.Abs(station - plan.Ford) < 18f)
+                advised = Mathf.Min(advised, 24f);
+            // Off the ice into the next bend: scrub the speed while still on the ice.
+            foreach (OffroadPlan.Span pan in plan.IcePans)
+                if (station > pan.End - 45f && station < pan.End + 20f)
+                    advised = Mathf.Min(advised, 22f);
+            // Over a crest without flying too far.
+            foreach (float crest in plan.Crests)
+                if (station > crest - 14f && station < crest + 3f)
+                    advised = Mathf.Min(advised, 36f);
+            return advised;
         }
 
         internal void ResetOffroadEffects() => Effects?.ResetTracks();
@@ -117,6 +126,7 @@ namespace BurnWindow
 
         private MeshRenderer[][] BuildOffroad(Transform root)
         {
+            OffroadPlan plan = Plan;
             var centers = new Vector3[frames.Length];
             var forwards = new Vector3[frames.Length];
             for (int i = 0; i < frames.Length; i++)
@@ -125,7 +135,7 @@ namespace BurnWindow
                 forwards[i] = frames[i].Forward;
             }
             float started = Time.realtimeSinceStartup;
-            offroadTerrain = new DunehammerTerrain(centers, forwards, distances, RoadHalf);
+            offroadTerrain = new OffroadGround(plan, Closed, centers, forwards, distances, RoadHalf);
 
             // The frames follow the carved road: centre on the ground, pitched with the road, rolled with its bank.
             float[] road = offroadTerrain.RoadHeights;
@@ -134,7 +144,8 @@ namespace BurnWindow
             {
                 Vector3 c = centers[i];
                 c.y = offroadTerrain.HeightAt(c.x, c.z);
-                int a = (i - 3 + n) % n, b = (i + 3) % n;
+                int a = Closed ? (i - 3 + n) % n : Mathf.Max(0, i - 3);
+                int b = Closed ? (i + 3) % n : Mathf.Min(n, i + 3);
                 Vector3 tangent = new Vector3(centers[b].x, road[b], centers[b].z) - new Vector3(centers[a].x, road[a], centers[a].z);
                 frames[i] = new Frame(c, Quaternion.LookRotation(tangent) * Quaternion.Euler(0f, 0f, offroadTerrain.Tilts[i]));
             }
@@ -145,8 +156,10 @@ namespace BurnWindow
                 centreGrip[i] = Mathf.Min(1f, Blend(dirt, gravel, ice, slush).Grip / GroundSurfaces.AsphaltGrip);
             }
 
-            // The wear map exists before the terrain's material, which takes it as it is assigned.
-            Effects = OffroadEffects.Create(root, new Rect(-450f, -480f, 900f, 940f));
+            // The wear map exists before the terrain's material, which takes it as it is assigned. It covers the
+            // course and a margin round it.
+            Rect wearArea = plan.WearArea ?? CourseBounds(60f);
+            Effects = OffroadEffects.Create(root, wearArea, plan.WearSize);
             // The course reads as a used track: two packed, darker wheel lines with a lighter crown, fading out at
             // the edges and broken up by noise. The cars' own tracks add to it.
             float roadHalf = RoadHalf;
@@ -155,10 +168,10 @@ namespace BurnWindow
                 if (!offroadTerrain.OnCourse(x, z, out _, out float offset) || float.IsInfinity(offset))
                     return 0f;
                 float d = Mathf.Abs(offset);
-                float n = Noise.Fbm(x / 6f, z / 6f, 3);
+                float noise = Noise.Fbm(x / 6f, z / 6f, 3);
                 float lines = Mathf.Exp(-Mathf.Pow((d - 1.6f) / 1.3f, 2f)) * .9f + .35f;
                 float fade = 1f - Mathf.SmoothStep(0f, 1f, (d - roadHalf + 1.5f) / 3f);
-                return Mathf.Clamp01(lines * fade * (.6f + .5f * n));
+                return Mathf.Clamp01(lines * fade * (.6f + .5f * noise));
             });
             bool night = Night;
             BuildTerrain(root, night);
@@ -167,23 +180,36 @@ namespace BurnWindow
             var signals = PlaceOffroadKit(venue, night);
             Camera camera = LightOffroad(root, night);
             camera.depthTextureMode |= DepthTextureMode.Depth;
-            Debug.Log($"DUNEHAMMER built in {Time.realtimeSinceStartup - started:F2} s; lap {Length:F0} m; " +
-                $"{MissingOffroadAssets} offroad kit models missing");
+            Debug.Log($"OFFROAD {Title} built in {Time.realtimeSinceStartup - started:F2} s; {(Closed ? "lap" : "route")} {Length:F0} m; " +
+                $"{GateStations.Length} timing gates; {MissingOffroadAssets} offroad kit models missing");
             offroadCamera = camera;
             if (TrialVerification.Has("-dune-shots"))
-                root.gameObject.AddComponent<DunehammerShots>().Course = this;
+                root.gameObject.AddComponent<OffroadShots>().Course = this;
             return signals;
+        }
+
+        // The ground the route covers, with a margin.
+        private Rect CourseBounds(float margin)
+        {
+            Vector2 min = new(float.MaxValue, float.MaxValue), max = new(float.MinValue, float.MinValue);
+            foreach (Frame frame in frames)
+            {
+                min = Vector2.Min(min, new Vector2(frame.Center.x, frame.Center.z));
+                max = Vector2.Max(max, new Vector2(frame.Center.x, frame.Center.z));
+            }
+            return Rect.MinMaxRect(min.x - margin, min.y - margin, max.x + margin, max.y + margin);
         }
 
         private Camera offroadCamera;
 
         private void BuildTerrain(Transform root, bool night)
         {
-            var data = new TerrainData { name = "Dunehammer terrain" };
-            data.heightmapResolution = DunehammerTerrain.Resolution;
-            data.size = new Vector3(DunehammerTerrain.TileSize, DunehammerTerrain.HeightRange, DunehammerTerrain.TileSize);
-            data.SetHeights(0, 0, offroadTerrain.HeightmapForUnity());
-            data.alphamapResolution = DunehammerTerrain.SplatResolution;
+            OffroadGround ground = offroadTerrain;
+            var data = new TerrainData { name = Title + " terrain" };
+            data.heightmapResolution = ground.Resolution;
+            data.size = new Vector3(ground.TileSize, ground.HeightRange, ground.TileSize);
+            data.SetHeights(0, 0, ground.HeightmapForUnity());
+            data.alphamapResolution = ground.SplatResolution;
             var layers = new TerrainLayer[4];
             var albedo = new Texture2D[4];
             var detail = new Texture2D[4];
@@ -193,19 +219,19 @@ namespace BurnWindow
                 layers[i] = new TerrainLayer { diffuseTexture = albedo[i], tileSize = new Vector2(5f, 5f) };
             }
             data.terrainLayers = layers;
-            data.SetAlphamaps(0, 0, offroadTerrain.AlphamapsForUnity());
+            data.SetAlphamaps(0, 0, ground.AlphamapsForUnity());
 
             GameObject host = Terrain.CreateTerrainGameObject(data);
-            host.name = "Dunehammer ground";
+            host.name = Title + " ground";
             host.transform.SetParent(root, false);
-            host.transform.position = offroadTerrain.Origin;
+            host.transform.position = ground.Origin;
             Terrain terrain = host.GetComponent<Terrain>();
             terrain.drawInstanced = false;
             terrain.heightmapPixelError = 3f;
             terrain.basemapDistance = 5000f;
             terrain.shadowCastingMode = ShadowCastingMode.TwoSided;
             terrain.drawTreesAndFoliage = false;
-            var material = new Material(Resources.Load<Shader>("DunehammerTerrain")) { name = "Dunehammer ground" };
+            var material = new Material(Resources.Load<Shader>("DunehammerTerrain")) { name = Title + " ground" };
             material.SetTexture("_Control", data.alphamapTextures[0]);
             for (int i = 0; i < 4; i++)
             {
@@ -220,10 +246,10 @@ namespace BurnWindow
             material.SetTexture("_Macro", macro);
             material.SetVector("_Tiling", new Vector4(4.5f, 2.6f, 7f, 4f));
             material.SetFloat("_RockTiling", 11f);
-            Vector3 origin = offroadTerrain.Origin;
-            material.SetVector("_TerrainRect", new Vector4(origin.x, origin.z, DunehammerTerrain.TileSize, DunehammerTerrain.TileSize));
+            Vector3 origin = ground.Origin;
+            material.SetVector("_TerrainRect", new Vector4(origin.x, origin.z, ground.TileSize, ground.TileSize));
             material.SetColor("_GroundFog", night ? new Color(.16f, .10f, .07f) : new Color(.80f, .53f, .33f));
-            material.SetVector("_GroundFogLevel", new Vector4(12f, 8f, .011f, 0f));
+            material.SetVector("_GroundFogLevel", new Vector4(12f + FogBase, 8f, .011f, 0f));
             material.SetTexture("_Wear", Effects.Wear);
             Rect wear = Effects.WearRect;
             material.SetVector("_WearRect", new Vector4(wear.x, wear.y, wear.width, wear.height));
@@ -232,6 +258,9 @@ namespace BurnWindow
             terrainCollider = host.GetComponent<TerrainCollider>();
             groundTextures = (albedo, detail);
         }
+
+        // The ground fog sits on the course's low ground: Dunehammer's lowest road is 4.6 m.
+        private float FogBase => Plan.LowestRoad - 4.6f;
 
         private (Texture2D Albedo, Texture2D Detail) rocks;
         private (Texture2D[] Albedo, Texture2D[] Detail) groundTextures;
@@ -244,7 +273,7 @@ namespace BurnWindow
         private Camera LightOffroad(Transform root, bool night)
         {
             // Dim amber daylight through Titan's haze, the sun low; at night, faint Saturnshine and the course lamps.
-            sunDirection = new Vector3(-.55f, .30f, .62f).normalized;
+            sunDirection = Plan.Sun.normalized;
             var sunHost = new GameObject("Titan sun", typeof(Light));
             sunHost.transform.SetParent(root, false);
             sunHost.transform.rotation = Quaternion.LookRotation(-sunDirection);
@@ -253,7 +282,7 @@ namespace BurnWindow
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = night ? .5f : .82f;
 
-            var sky = new Material(Resources.Load<Shader>("RingwardSky")) { name = "Dunehammer sky" };
+            var sky = new Material(Resources.Load<Shader>("RingwardSky")) { name = Title + " sky" };
             sky.SetVector("_SunDir", sunDirection);
             Vector3 saturn = new Vector3(.62f, .22f, -.75f).normalized;
             Vector3 tilt = new Vector3(.3f, 1f, .1f).normalized;
@@ -267,6 +296,8 @@ namespace BurnWindow
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
+            // The big tiles are seen from further away: thin the haze a little so the far side still reads.
+            float haze = Plan.Haze * Mathf.Sqrt(1536f / Plan.TileSize);
             if (!night)
             {
                 sun.color = new Color(1f, .72f, .46f);
@@ -275,7 +306,7 @@ namespace BurnWindow
                 RenderSettings.ambientEquatorColor = new Color(.60f, .42f, .29f);
                 RenderSettings.ambientGroundColor = new Color(.30f, .22f, .16f);
                 RenderSettings.fogColor = new Color(.80f, .55f, .36f);
-                RenderSettings.fogDensity = .0019f;
+                RenderSettings.fogDensity = .0019f * haze;
             }
             else
             {
@@ -287,7 +318,7 @@ namespace BurnWindow
                 RenderSettings.ambientEquatorColor = new Color(.19f, .13f, .10f);
                 RenderSettings.ambientGroundColor = new Color(.06f, .05f, .04f);
                 RenderSettings.fogColor = new Color(.13f, .08f, .055f);
-                RenderSettings.fogDensity = .0021f;
+                RenderSettings.fogDensity = .0021f * haze;
                 QualitySettings.pixelLightCount = Mathf.Max(QualitySettings.pixelLightCount, 8);
             }
             BuildGroundFog(root, night);
@@ -297,11 +328,11 @@ namespace BurnWindow
             Camera camera = chase.GetComponent<Camera>();
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.nearClipPlane = .18f;
-            camera.farClipPlane = 2600f;
+            camera.farClipPlane = Mathf.Max(2600f, Plan.TileSize * 1.3f);
             return camera;
         }
 
-        // Ground fog: stacked translucent sheets over the low ground, so the basin, the ford and the gully fill with
+        // Ground fog: stacked translucent sheets over the low ground, so basins, fords and gullies fill with
         // drifting amber haze and cars drive through it.
         private void BuildGroundFog(Transform root, bool night)
         {
@@ -311,7 +342,7 @@ namespace BurnWindow
             material.SetVector("_Drift", new Vector4(.7f, .25f, 160f, 0f));
             var mesh = new Mesh { name = "Fog sheet" };
             const int cells = 24;
-            const float size = 1300f;
+            float size = Plan.TileSize * 1300f / 1536f;
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             for (int z = 0; z <= cells; z++)
@@ -326,13 +357,14 @@ namespace BurnWindow
             mesh.SetVertices(vertices);
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateBounds();
-            // Thicker in the basin (4-11 m) with a thinner layer reaching up over the course's middle heights.
+            // Thicker in the low ground (4-11 m above the lowest road) with a thinner layer reaching up over the
+            // course's middle heights.
             float[] levels = { 5f, 6.4f, 7.8f, 9.2f, 10.6f, 12.4f, 15f, 18.5f, 22.5f };
             foreach (float level in levels)
             {
                 var sheet = new GameObject("Ground fog sheet", typeof(MeshFilter), typeof(MeshRenderer));
                 sheet.transform.SetParent(root, false);
-                sheet.transform.position = new Vector3(0f, level, 0f);
+                sheet.transform.position = new Vector3(0f, level + FogBase, 0f);
                 sheet.GetComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = sheet.GetComponent<MeshRenderer>();
                 var layer = new Material(material);
@@ -429,6 +461,7 @@ namespace BurnWindow
 
         private MeshRenderer[][] PlaceOffroadKit(Transform venue, bool night)
         {
+            OffroadPlan plan = Plan;
             Dictionary<string, Material> materials = OffroadMaterials(night);
             var kit = new OffroadKit(materials);
             var trackside = new TracksideKit(materials);
@@ -460,8 +493,23 @@ namespace BurnWindow
                             drivable[c] = kit.DriveSurface(c);
                 return placed;
             }
+            bool NearJump(float s)
+            {
+                foreach (OffroadPlan.Jump jump in plan.Jumps)
+                    if (jump.Table ? s > jump.Lip - 15f && s < jump.Lip + 75f : Mathf.Abs(s - jump.Lip) < 12f)
+                        return true;
+                return false;
+            }
+            bool OnIcePan(float s)
+            {
+                foreach (OffroadPlan.Span pan in plan.IcePans)
+                    if (pan.Contains(s))
+                        return true;
+                return false;
+            }
 
-            // Timing: a pair of lamp posts and an arch at every checkpoint (Mack: arch gates for all the gates).
+            // Timing: a pair of lamp posts and an arch (the kit's Gate_Checkpoint, Gate_Start on the start line) at
+            // every timing gate. Each gate opens a zone of the course.
             var signalOffMaterial = signalOff;
             var result = new MeshRenderer[Markers][];
             var steel = Material(new Color(.16f, .17f, .19f));
@@ -481,7 +529,9 @@ namespace BurnWindow
                     Vector3 l = GroundPoint(frame.At(-8.9f)), r = GroundPoint(frame.At(8.9f));
                     Vector3 at = frame.Center;
                     at.y = Mathf.Min(l.y, r.y, at.y);
-                    var gate = kit.Place(venue, i == 0 ? "Gate_Start" : "Gate_Checkpoint", at,
+                    // A point-to-point finish line is a start arch too: the chequered end of the route.
+                    bool line = i == 0 || (!Closed && i == Markers - 1);
+                    var gate = kit.Place(venue, line ? "Gate_Start" : "Gate_Checkpoint", at,
                         Quaternion.LookRotation(Level(frame.Forward)), OffroadKit.Collision.Solid);
                     if (gate == null)
                         foreach (Vector3 leg in new[] { l, r })
@@ -490,38 +540,33 @@ namespace BurnWindow
                 }
             }
 
-            // Jump ramps: the gully gap (L) and the kicker out of the final berm (S), stretched to the road's width.
-            foreach ((string name, float lip, float run) in new[]
-                     {
-                         ("JumpRamp_L", DunehammerTerrain.GullyLip, DunehammerTerrain.GullyRampLength),
-                         ("JumpRamp_S", DunehammerTerrain.KickerLip, DunehammerTerrain.KickerRampLength)
-                     })
+            // Jump ramps, stretched to the road's width.
+            foreach (OffroadPlan.Jump jump in plan.Jumps)
             {
-                Frame entry = Sample(lip - run);
+                Frame entry = Sample(jump.Lip - jump.RampLength);
                 Vector3 at = entry.Center;
-                at.y = offroadTerrain.RoadHeightAt(lip - run) - .04f;
-                GameObject ramp = kit.Place(venue, name, at, Quaternion.LookRotation(Level(entry.Forward)), OffroadKit.Collision.Drive,
+                at.y = offroadTerrain.RoadHeightAt(jump.Lip - jump.RampLength) - .04f;
+                GameObject ramp = kit.Place(venue, jump.Ramp, at, Quaternion.LookRotation(Level(entry.Forward)), OffroadKit.Collision.Drive,
                     new Vector3((RoadHalf * 2f + 1f) / 8f, 1f, 1f));
                 if (ramp != null)
                     foreach (Collider c in ramp.GetComponentsInChildren<Collider>())
                         if (kit.IsDrive(c))
                             drivable[c] = SurfaceKind.Dirt;
                 if (ramp == null)
-                    FallbackRamp(venue, entry, at.y, run, name.EndsWith("L") ? DunehammerTerrain.GullyRampRise : DunehammerTerrain.KickerRampRise);
-                taken.Add((entry.At(0f, 0f) + entry.Forward * run * .5f, run));
+                    FallbackRamp(venue, entry, at.y, jump.RampLength, jump.Rise);
+                taken.Add((entry.At(0f, 0f) + entry.Forward * jump.RampLength * .5f, jump.RampLength));
             }
 
-            // The route is edged all the way round: marker posts on both sides every 22 m, closer (11 m) on the
-            // outside of the bends and through the ice pan, where the edge is hard to read. Jump faces stay clear.
+            // The route is edged all the way along: marker posts on both sides every 22 m, closer (11 m) on the
+            // outside of the bends and through ice pans, where the edge is hard to read. Jump faces stay clear, and so
+            // does any other part of the route (where a figure-8 crosses itself).
             for (float s = 10f; s < Length - 5f; s += 11f)
             {
                 float turn = Vector3.SignedAngle(Sample(s - 20f).Forward, Sample(s + 20f).Forward, Vector3.up);
-                bool pan = s > DunehammerTerrain.IcePanStart && s < DunehammerTerrain.IcePanEnd;
+                bool pan = OnIcePan(s);
                 bool bend = Mathf.Abs(turn) >= 20f;
                 bool even = Mathf.Repeat(s - 10f, 22f) < 11f;
-                bool jump = (s > DunehammerTerrain.GullyLip - 15f && s < DunehammerTerrain.GullyLip + 75f) ||
-                    Mathf.Abs(s - DunehammerTerrain.KickerLip) < 12f;
-                if (jump)
+                if (NearJump(s))
                     continue;
                 Frame frame = Sample(s);
                 foreach (int side in new[] { -1, 1 })
@@ -530,7 +575,7 @@ namespace BurnWindow
                     if (!even && !pan && !(bend && outside))
                         continue;
                     Vector3 at = frame.At(side * (RoadHalf + 1.4f));
-                    if (!Free(at, 1f))
+                    if (!Free(at, 1f) || Clearance(at) < RoadHalf + 1f)
                         continue;
                     GameObject post = Put("MarkerPost", at, frame.Forward * -1f, OffroadKit.Collision.None);
                     if (post != null)
@@ -538,48 +583,54 @@ namespace BurnWindow
                 }
             }
 
-            // Berm edges on the outside lip of T1 and the hairpin; bales round the final berm and the ford exit.
-            void Run(string piece, float from, float to, float pitch, float offset, OffroadKit.Collision collision, bool outsideOnly)
+            // Berm edges on the outside lip of the bermed corners; bales round the corners and the ford exits.
+            foreach (OffroadPlan.Run run in plan.Runs)
             {
-                for (float s = from; s < to; s += pitch)
+                bool solidBales = run.Piece.StartsWith("Bale");
+                for (float s = run.From; s < run.To; s += run.Pitch)
                 {
                     Frame frame = Sample(s);
                     float turn = Vector3.SignedAngle(Sample(s - 15f).Forward, Sample(s + 15f).Forward, Vector3.up);
                     foreach (int side in new[] { -1, 1 })
                     {
-                        if (outsideOnly && side != (turn > 0f ? -1 : 1))
+                        if (run.OutsideOnly && side != (turn > 0f ? -1 : 1))
                             continue;
-                        Vector3 at = frame.At(side * offset);
+                        Vector3 at = frame.At(side * run.Offset);
+                        if (Clearance(at) < RoadHalf + 2f && solidBales)
+                            continue;
                         // The pieces' road face is their -X (berm) side; turn them so it faces the course.
                         Vector3 forward = side > 0 ? frame.Forward : -frame.Forward;
-                        Put(piece, at, forward, collision, .15f);
+                        Put(run.Piece, at, forward, OffroadKit.Collision.Solid, .15f);
                         taken.Add((GroundPoint(at), 2f));
                     }
                 }
             }
-            Run("Berm_Plank_Straight", 300f, 455f, 3f, RoadHalf + 5.2f, OffroadKit.Collision.Solid, true);
-            Run("Berm_Ice_Straight", DunehammerTerrain.HairpinStart + 10f, DunehammerTerrain.HairpinEnd, 3f, RoadHalf + 5.2f, OffroadKit.Collision.Solid, true);
-            Run("Bale_Straight", 2570f, 2690f, 3.6f, RoadHalf + 6f, OffroadKit.Collision.Solid, true);
-            Run("Bale_Stack", DunehammerTerrain.FordStation + 18f, DunehammerTerrain.FordStation + 40f, 3.6f, RoadHalf + 4.5f, OffroadKit.Collision.Solid, false);
 
             // The methane stream: liquid laid along its channel, depth posts at the crossing, a footbridge upstream.
-            PlaceStream(kit, venue, materials);
-            Frame ford = Sample(DunehammerTerrain.FordStation);
-            foreach (int side in new[] { -1, 1 })
-                Put("Ford_DepthPost", ford.At(side * (RoadHalf + 1.6f)), ford.Forward, OffroadKit.Collision.Solid, .3f);
-            Vector3 bridge = offroadTerrain.FordCenter + offroadTerrain.FordAcross * 42f;
-            Put("Ford_Footbridge", bridge, offroadTerrain.FordAcross, OffroadKit.Collision.Solid);
-            taken.Add((bridge, 12f));
-            foreach (int side in new[] { -1, 1 })
-                foreach (float along in new[] { -32f, -20f, 20f, 32f })
+            if (offroadTerrain.HasFord)
+            {
+                PlaceStream(kit, venue, materials);
+                Frame ford = Sample(plan.Ford);
+                foreach (int side in new[] { -1, 1 })
+                    Put("Ford_DepthPost", ford.At(side * (RoadHalf + 1.6f)), ford.Forward, OffroadKit.Collision.Solid, .3f);
+                float upstream = Mathf.Min(42f, plan.StreamReach - 8f);
+                Vector3 bridge = offroadTerrain.FordCenter + offroadTerrain.FordAcross * upstream;
+                if (Clearance(bridge) > RoadHalf + 12f)
                 {
-                    Vector3 flow = Vector3.Cross(offroadTerrain.FordAcross, Vector3.up);
-                    Vector3 at = offroadTerrain.FordCenter + offroadTerrain.FordAcross * along + flow * side * 9.5f;
-                    if (Clearance(at) > RoadHalf + 5f)
-                        Put("Ford_Bank", at, side > 0 ? offroadTerrain.FordAcross : -offroadTerrain.FordAcross, OffroadKit.Collision.Solid, .4f);
+                    Put("Ford_Footbridge", bridge, offroadTerrain.FordAcross, OffroadKit.Collision.Solid);
+                    taken.Add((bridge, 12f));
                 }
+                foreach (int side in new[] { -1, 1 })
+                    foreach (float along in new[] { -32f, -20f, 20f, 32f })
+                    {
+                        Vector3 flow = Vector3.Cross(offroadTerrain.FordAcross, Vector3.up);
+                        Vector3 at = offroadTerrain.FordCenter + offroadTerrain.FordAcross * along + flow * side * 9.5f;
+                        if (Clearance(at) > RoadHalf + 5f)
+                            Put("Ford_Bank", at, side > 0 ? offroadTerrain.FordAcross : -offroadTerrain.FordAcross, OffroadKit.Collision.Solid, .4f);
+                    }
+            }
 
-            // Cliff faces along the canyon walls and the gully, looking at the road.
+            // Cliff faces along the canyon and gully walls, looking at the road.
             void Cliffs(string piece, float from, float to, float pitch, float offset, float sink)
             {
                 for (float s = from; s < to; s += pitch)
@@ -590,20 +641,22 @@ namespace BurnWindow
                         Vector3 at = frame.At(side * (offset + R(-1f, 1.5f)));
                         // The face looks along its -Z: towards the road.
                         Vector3 back = frame.Right * side;
-                        Put(piece, at, back, OffroadKit.Collision.Hull, sink + R(0f, 1f));
+                        float sunk = sink + R(0f, 1f);
+                        if (Clearance(at) < RoadHalf + 8f)
+                            continue;
+                        Put(piece, at, back, OffroadKit.Collision.Hull, sunk);
                         taken.Add((GroundPoint(at), 9f));
                     }
                 }
             }
-            Cliffs("Cliff_12", DunehammerTerrain.CanyonStart + 25f, DunehammerTerrain.CanyonEnd - 20f, 17f, RoadHalf + 13f, 2f);
-            Cliffs("Cliff_6", DunehammerTerrain.GullyStart + 20f, DunehammerTerrain.GullyEnd - 15f, 14f, RoadHalf + 12f, 1.5f);
+            foreach (OffroadPlan.Span canyon in plan.Canyons)
+                Cliffs("Cliff_12", canyon.Start + 25f, canyon.End - 20f, 17f, RoadHalf + 13f, 2f);
+            foreach (OffroadPlan.Span gully in plan.Gullies)
+                Cliffs("Cliff_6", gully.Start + 20f, gully.End - 15f, 14f, RoadHalf + 12f, 1.5f);
 
-            // Spectators' corner: platforms, tape, the outpost paddock and its lights.
-            PlacePaddock(kit, trackside, venue, Put, taken, night);
-            foreach ((float s, int side, string piece) in new[]
-                     {
-                         (1905f, 1, "Platform_S"), (2095f, -1, "Platform_S"), (1600f, 1, "Platform_S")
-                     })
+            // Spectators: the outpost paddock at the start, platforms and tape lines along the route.
+            PlacePaddock(trackside, venue, Put, taken, night);
+            foreach ((float s, int side, string piece) in plan.Platforms)
             {
                 Frame frame = Sample(s);
                 Vector3 at = frame.At(side * (RoadHalf + 16f));
@@ -612,32 +665,31 @@ namespace BurnWindow
                 Put(piece, at, -frame.Right * side, OffroadKit.Collision.Solid);
                 taken.Add((GroundPoint(at), 9f));
             }
-            TapeLine(kit, venue, 60f, 225f, 1, RoadHalf + 9f);
-            TapeLine(kit, venue, 1880f, 1950f, 1, RoadHalf + 9f);
-            TapeLine(kit, venue, 2060f, 2130f, -1, RoadHalf + 9f);
+            foreach ((float from, float to, int side) in plan.Tapes)
+                TapeLine(kit, venue, from, to, side, RoadHalf + 9f);
 
-            // Ice slabs and ridges heaved up round the ice pan.
+            // Ice slabs and ridges heaved up round the ice pans.
             string[] ice = { "IceSlab_2", "IceSlab_4", "IceRidge_6", "IceRidge_8" };
-            for (int i = 0; i < 46; i++)
-            {
-                float s = R(DunehammerTerrain.IcePanStart - 20f, DunehammerTerrain.IcePanEnd + 20f);
-                Frame frame = Sample(s);
-                Vector3 at = frame.At((random.Next(2) == 0 ? -1 : 1) * R(RoadHalf + 14f, RoadHalf + 42f));
-                if (Clearance(at) < RoadHalf + 12f || !Free(at, 3f))
-                    continue;
-                Put(ice[random.Next(ice.Length)], at, Quaternion.Euler(0f, R(0f, 360f), 0f) * Vector3.forward, OffroadKit.Collision.Hull, .1f);
-                taken.Add((GroundPoint(at), 3f));
-            }
+            foreach (OffroadPlan.Span pan in plan.IcePans)
+                for (int i = 0; i < 46; i++)
+                {
+                    float s = R(pan.Start - 20f, pan.End + 20f);
+                    Frame frame = Sample(s);
+                    Vector3 at = frame.At((random.Next(2) == 0 ? -1 : 1) * R(RoadHalf + 14f, RoadHalf + 42f));
+                    if (Clearance(at) < RoadHalf + 12f || !Free(at, 3f))
+                        continue;
+                    Put(ice[random.Next(ice.Length)], at, Quaternion.Euler(0f, R(0f, 360f), 0f) * Vector3.forward, OffroadKit.Collision.Hull, .1f);
+                    taken.Add((GroundPoint(at), 3f));
+                }
 
-            // Boulders and rubble through the switchbacks and the canyon, outcrops further out, big rocks on the skyline.
+            // Boulders and rubble where the plan crowds them, outcrops further out, big rocks on the skyline.
             string[] small = { "Boulder_1", "Boulder_2_5", "Rubble", "Boulder_2_5" };
-            for (int i = 0; i < 260; i++)
+            int smallCount = Mathf.RoundToInt(260f * Mathf.Max(1f, Length / 2774f));
+            for (int i = 0; i < smallCount; i++)
             {
                 float s = R(0f, Length);
                 Frame frame = Sample(s);
-                bool busy = (s > DunehammerTerrain.SwitchbacksStart && s < DunehammerTerrain.SwitchbacksEnd) ||
-                    (s > DunehammerTerrain.CanyonStart && s < DunehammerTerrain.CanyonEnd);
-                if (!busy && random.Next(3) > 0)
+                if (!plan.InBusy(s) && random.Next(3) > 0)
                     continue;
                 Vector3 at = frame.At((random.Next(2) == 0 ? -1 : 1) * R(RoadHalf + 7f, RoadHalf + 30f));
                 if (Clearance(at) < RoadHalf + 6f || !Free(at, 2f))
@@ -648,9 +700,11 @@ namespace BurnWindow
                 taken.Add((GroundPoint(at), 2f));
             }
             string[] big = { "Boulder_5", "Outcrop_8", "Outcrop_15", "Outcrop_8" };
-            for (int i = 0; i < 160; i++)
+            float reach = plan.TileSize * 600f / 1536f;
+            int bigCount = Mathf.RoundToInt(160f * (plan.TileSize / 1536f) * (plan.TileSize / 1536f));
+            for (int i = 0; i < bigCount; i++)
             {
-                Vector3 at = new(R(-600f, 600f), 0f, R(-600f, 600f));
+                Vector3 at = new(R(-reach, reach), 0f, R(-reach, reach));
                 float clear = Clearance(at);
                 if (clear < RoadHalf + 26f || !Free(at, 12f))
                     continue;
@@ -660,9 +714,13 @@ namespace BurnWindow
                 taken.Add((GroundPoint(at), 10f));
             }
 
-            // Beacon masts: the gully target and the skyline.
-            Frame gully = Sample(DunehammerTerrain.GullyLip + 120f);
-            foreach (Vector3 at in new[] { gully.At(-34f), new Vector3(-420f, 0f, 420f), new Vector3(430f, 0f, -150f) })
+            // Beacon masts: a target beyond each tabletop, and the plan's own on the skyline.
+            var beacons = new List<Vector3>();
+            foreach (OffroadPlan.Jump jump in plan.Jumps)
+                if (jump.Table)
+                    beacons.Add(Sample(jump.Lip + 120f).At(-34f));
+            beacons.AddRange(plan.Beacons);
+            foreach (Vector3 at in beacons)
                 if (Free(at, 8f) && Clearance(at) > RoadHalf + 14f)
                 {
                     GameObject mast = Put("BeaconMast", at, Vector3.forward, OffroadKit.Collision.Solid);
@@ -674,18 +732,19 @@ namespace BurnWindow
             ScatterPebbles(kit, venue);
             MissingOffroadAssets = kit.Missing;
             if (kit.Missing > 0)
-                Debug.LogWarning($"Dunehammer: {kit.Missing} offroad kit models are missing from Resources/Ground/Offroad; grey stand-ins used.");
+                Debug.LogWarning($"{Title}: {kit.Missing} offroad kit models are missing from Resources/Ground/Offroad; grey stand-ins used.");
             return result;
         }
 
         private delegate GameObject Placer(string name, Vector3 at, Vector3 forward, OffroadKit.Collision collision, float sink = 0f,
             Vector3? scale = null);
 
-        private void PlacePaddock(OffroadKit kit, TracksideKit trackside, Transform venue, Placer put,
+        private void PlacePaddock(TracksideKit trackside, Transform venue, Placer put,
             List<(Vector3 Point, float Radius)> taken, bool night)
         {
-            // South of the start straight (the left side running west): habs in a row joined by connectors, an airlock,
-            // a spectator platform, a beacon mast, sponsor boards and light towers.
+            // On the levelled pad left of the start straight: habs in a row joined by connectors, an airlock, a
+            // spectator platform, a beacon mast, sponsor boards and light towers.
+            OffroadPlan plan = Plan;
             Frame a = Sample(95f);
             Vector3 along = Level(a.Forward), outward = -Level(a.Right);
             Vector3 origin = a.Center + outward * (RoadHalf + 30f);
@@ -704,7 +763,11 @@ namespace BurnWindow
             GameObject mast = put("BeaconMast", origin + along * 40f + outward * 8f, along, OffroadKit.Collision.Solid);
             if (mast != null)
                 Spinner.Attach(OffroadKit.Find(mast, "Rotor"), 40f);
-            foreach (float s in new[] { 70f, 190f })
+            // Boards and light towers at the start, and at a point-to-point finish too.
+            var boards = new List<float> { 70f, 190f };
+            if (!Closed)
+                boards.Add(Length - 30f);
+            foreach (float s in boards)
             {
                 Frame f = Sample(s);
                 Vector3 at = GroundPoint(f.At(-(RoadHalf + 8f)));
@@ -720,10 +783,18 @@ namespace BurnWindow
                 Frame f = Sample(s);
                 trackside.Place(venue, "ImpactStack", GroundPoint(f.At(-(RoadHalf + 4f))), Quaternion.LookRotation(Level(f.Right)), solid: true);
             }
+            if (!Closed)
+            {
+                // The end of the route: a tyre wall across the run-off past the finish.
+                Frame end = Sample(Length);
+                foreach (float x in new[] { -4f, -1.8f, .4f, 2.6f, 4.8f })
+                    trackside.Place(venue, "ImpactStack", GroundPoint(end.At(x) + Level(end.Forward) * 6f),
+                        Quaternion.LookRotation(-Level(end.Forward)), solid: true);
+            }
             if (night)
             {
-                // A few working lights round the lap, so the course reads in the dark.
-                foreach (float s in new[] { 400f, 760f, 1172f, 1340f, 1640f, 1905f, 2040f, 2300f, 2640f })
+                // Working lights along the route, so the course reads in the dark.
+                foreach (float s in plan.NightLamps)
                 {
                     Frame f = Sample(s);
                     Lamp(venue, GroundPoint(f.At(-(RoadHalf + 9f))) + Vector3.up * 9f, 55f, 2.4f);
@@ -773,7 +844,8 @@ namespace BurnWindow
         {
             Vector3 across = offroadTerrain.FordAcross;
             Vector3 flow = Vector3.Cross(across, Vector3.up);
-            for (float along = -150f; along <= 150f; along += 16f)
+            float reach = Mathf.Min(150f, Plan.StreamReach + 30f);
+            for (float along = -reach; along <= reach; along += 16f)
             {
                 Vector3 p = offroadTerrain.FordCenter + across * along;
                 offroadTerrain.StreamDistance(p.x, p.z, out _);
@@ -815,10 +887,11 @@ namespace BurnWindow
                 return;
             var scatter = venue.gameObject.AddComponent<PebbleScatter>();
             var random = new System.Random(77);
+            int count = Mathf.RoundToInt(2600f * Mathf.Max(1f, Length / 2774f));
             for (int m = 0; m < meshes.Count; m++)
             {
                 var matrices = new List<Matrix4x4>();
-                for (int i = 0; i < 2600; i++)
+                for (int i = 0; i < count; i++)
                 {
                     float s = (float)random.NextDouble() * Length;
                     Frame frame = Sample(s);
@@ -952,8 +1025,9 @@ namespace BurnWindow
         }
     }
 
-    // Review captures of Dunehammer: -dune-shots writes bitmaps to the verification folder.
-    internal sealed class DunehammerShots : MonoBehaviour
+    // Review captures of an offroad course: -dune-shots writes bitmaps named after the course to the verification
+    // folder: the plan's views, an overview, and the car's suspension at rest and on its first hard landing.
+    internal sealed class OffroadShots : MonoBehaviour
     {
         internal GroundCourse Course;
         private int frame;
@@ -967,7 +1041,7 @@ namespace BurnWindow
             else if (frame > 6 && !landed && GameObject.Find("Ground car") is { } car &&
                      car.GetComponent<Rigidbody>() is { } body)
             {
-                // The first hard landing (the gully table), to see the coilovers compressed.
+                // The first hard landing, to see the coilovers compressed.
                 float fall = body.linearVelocity.y;
                 if (lastFall < -4.5f && fall > lastFall + 2.5f)
                 {
@@ -980,24 +1054,12 @@ namespace BurnWindow
 
         private void Capture(bool landing)
         {
-            var views = new (string Name, float Station, float Offset, float Height, float Look, float Pitch)[]
+            OffroadPlan plan = Course.Plan;
+            var views = new List<OffroadPlan.Shot>(plan.Shots)
             {
-                ("start", 0f, 3f, 2.6f, 0f, 4f),
-                ("paddock", 120f, 22f, 7f, -110f, 8f),
-                ("t1-berm", 300f, -3f, 3f, 10f, 4f),
-                ("crest", 520f, 2f, 3f, 0f, 2f),
-                ("switchbacks", 780f, 20f, 18f, -40f, 18f),
-                ("ford", DunehammerTerrain.FordStation - 45f, 2f, 2.4f, 0f, 3f),
-                ("ice-pan", 1260f, -6f, 4f, 10f, 5f),
-                ("canyon", 1560f, 0f, 3f, 0f, 2f),
-                ("hairpin", 1850f, 4f, 4f, 15f, 6f),
-                ("gully", DunehammerTerrain.GullyLip - 40f, 0f, 3.5f, 0f, 3f),
-                ("gully-side", DunehammerTerrain.GullyLip + 30f, 30f, 10f, -90f, 8f),
-                ("whoops", 2210f, 1f, 2.5f, 0f, 3f),
-                ("final-berm", 2560f, 2f, 3f, 10f, 3f),
-                ("overview", 0f, 0f, 260f, 0f, 0f),
-                ("suspension-front", 0f, 0f, 0f, 0f, 0f),
-                ("suspension-rear", 0f, 0f, 0f, 0f, 0f),
+                new("overview", 0f, 0f, 0f, 0f, 0f),
+                new("suspension-front", 0f, 0f, 0f, 0f, 0f),
+                new("suspension-rear", 0f, 0f, 0f, 0f, 0f)
             };
             var target = new RenderTexture(1600, 900, 24);
             var host = new GameObject("Review camera", typeof(Camera));
@@ -1008,13 +1070,14 @@ namespace BurnWindow
             camera.depthTextureMode = DepthTextureMode.Depth;
             var pixels = new Texture2D(1600, 900, TextureFormat.RGB24, false);
             string suffix = TrialVerification.Has("-night") ? "-night" : "";
-            foreach (var view in views)
+            float scale = plan.TileSize / 1536f;
+            foreach (OffroadPlan.Shot view in views)
             {
                 if (landing && !view.Name.StartsWith("suspension"))
                     continue;
                 GroundCourse.Frame at = Course.Sample(view.Station);
                 if (view.Name == "overview")
-                    host.transform.SetPositionAndRotation(new Vector3(0f, 650f, -900f), Quaternion.Euler(38f, 0f, 0f));
+                    host.transform.SetPositionAndRotation(new Vector3(0f, 650f * scale, -900f * scale), Quaternion.Euler(38f, 0f, 0f));
                 else if (view.Name.StartsWith("suspension"))
                 {
                     // Close on the left side of the car's front or rear corner, to check the coilover parts.
@@ -1032,14 +1095,14 @@ namespace BurnWindow
                     host.transform.SetPositionAndRotation(at.At(view.Offset, view.Height),
                         Quaternion.LookRotation(Vector3.ProjectOnPlane(forward, Vector3.up), Vector3.up) * Quaternion.Euler(view.Pitch, 0f, 0f));
                 }
-                camera.farClipPlane = view.Name == "overview" ? 4000f : 2600f;
+                camera.farClipPlane = view.Name == "overview" ? 4000f * scale : Mathf.Max(2600f, plan.TileSize * 1.3f);
                 camera.Render();
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
                 pixels.Apply();
-                string path = System.IO.Path.Combine(TrialVerification.Folder, $"dunehammer-{view.Name}{(landing ? "-landing" : "")}{suffix}.bmp");
+                string path = System.IO.Path.Combine(TrialVerification.Folder, $"{plan.Key}-{view.Name}{(landing ? "-landing" : "")}{suffix}.bmp");
                 System.IO.File.WriteAllBytes(path, RingwardDomeShots.Bitmap(pixels));
-                Debug.Log("Dunehammer review shot " + path);
+                Debug.Log("Offroad review shot " + path);
             }
             RenderTexture.active = null;
             camera.targetTexture = null;

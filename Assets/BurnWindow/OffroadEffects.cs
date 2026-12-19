@@ -11,7 +11,7 @@ namespace BurnWindow
     {
         private const float StampSpacing = .45f;
         private const float FadeSeconds = 60f;
-        private const int WearSize = 1024;
+        private int WearSize = 1024;
 
         private sealed class Car
         {
@@ -42,11 +42,12 @@ namespace BurnWindow
         internal Texture Wear => wear;
         internal Rect WearRect => wearRect;
 
-        internal static OffroadEffects Create(Transform root, Rect wearArea)
+        internal static OffroadEffects Create(Transform root, Rect wearArea, int wearSize = 1024)
         {
             var effects = new GameObject("Tyre tracks and dust").AddComponent<OffroadEffects>();
             effects.transform.SetParent(root, false);
             effects.wearRect = wearArea;
+            effects.WearSize = wearSize;
             effects.Build();
             return effects;
         }
