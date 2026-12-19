@@ -90,6 +90,21 @@ namespace BurnWindow
         internal float CorneringScale => profile.CorneringScale;
         internal float LooseSurfaceGrip => profile.LooseSurfaceGrip;
         internal float BrakingScale => profile.BrakingScale;
+        internal float ArcadeTopSpeed => profile.ArcadeThrustTopSpeed;
+
+        // The stick an arcade car needs to follow a line of this curvature (1/m, positive to the right).
+        internal float StickForCurvature(float curvature)
+        {
+            if (!profile.Arcade)
+                return StickForSteeringAngle(Mathf.Atan(2f * profile.HalfWheelbase * curvature) * Mathf.Rad2Deg);
+            GroundTuning tuning = tuningOverride ?? DevPanel.Settings.CarHandling;
+            float speed = Mathf.Max(1f, Speed);
+            float maximum = ArcadeMaxTurnRate(speed, profile.ArcadeSteeringLock * tuning.Get(GroundChannel.Steering));
+            if (maximum <= .001f)
+                return Mathf.Sign(curvature);
+            return Mathf.Sign(curvature) * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(curvature) * speed / maximum),
+                1f / profile.SteeringInputExponent);
+        }
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null, GroundCarRig rig = null)

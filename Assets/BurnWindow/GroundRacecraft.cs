@@ -65,11 +65,17 @@ namespace BurnWindow
 
         // A narrow line width marks a motorcycle, which keeps further in and changes lanes gently.
         private bool Gentle => lineWidth < 1f;
-        private float HalfRoom => course.RoadHalf - (Gentle ? 2.4f : EdgeMargin);
+        private float HalfRoom => raceLine != null ? raceLine.Limit + .3f : course.RoadHalf - (Gentle ? 2.4f : EdgeMargin);
+        private GroundRaceLine raceLine;
+
+        // The planned racing line this driver follows; Plan then answers in metres off that line.
+        internal void Follow(GroundRaceLine line) => raceLine = line;
 
         // Outside on the way in, across to the apex, and out wide on the exit.
         internal float RacingLine(float station)
         {
+            if (raceLine != null)
+                return raceLine.Offset(station);
             float reach = 30f + 30f * skill.Preview;
             float line = Bend(station) * 1.1f - Bend(station + reach) * .75f - Bend(station - reach) * .5f;
             return Mathf.Clamp(line, -1f, 1f) * HalfRoom * lineWidth * Mathf.Clamp01(precision + .1f) *
@@ -108,6 +114,7 @@ namespace BurnWindow
                 nextDecision = raceTime + skill.Reaction * .7f;
 
             int blocker = -1, attacker = -1, beside = -1;
+            float besideAhead = 0f, besideSpeed = 0f;
             float blockerGap = float.PositiveInfinity, attackerGap = float.NegativeInfinity;
             float blockerSide = 0f, blockerSpeed = 0f, attackerSide = 0f, attackerSpeed = 0f, besideSide = 0f;
             foreach (RivalTraffic other in traffic)
@@ -143,6 +150,8 @@ namespace BurnWindow
                 {
                     beside = other.Pilot;
                     besideSide = side;
+                    besideAhead = ahead;
+                    besideSpeed = otherSpeed;
                 }
                 else if (ahead > 0f && ahead < 14f + speed * .55f && ahead < blockerGap)
                 {
@@ -164,7 +173,8 @@ namespace BurnWindow
                 Decide(look, speed, raceTime, lateral, blocker, blockerGap, blockerSide, blockerSpeed,
                     attacker, attackerGap, attackerSide, attackerSpeed);
 
-            float wanted = target ?? RacingLine(look) + miss;
+            float line = RacingLine(look);
+            float wanted = target ?? line + miss;
             // Off the start, hold the grid column before joining the racing line.
             wanted = Mathf.Lerp(grid, wanted, Mathf.InverseLerp(1.5f, 5f, raceTime));
 
@@ -175,9 +185,20 @@ namespace BurnWindow
                 float limit = besideSide + away * PassClearance;
                 wanted = away > 0f ? Mathf.Max(wanted, limit) : Mathf.Min(wanted, limit);
                 Action = RivalTrafficAction.GivingRoom;
+                // Around the outside of a car that is level or ahead in a bend, the line runs out: lift and tuck in
+                // behind it rather than be carried off the road at the exit, as a racer does when the door closes.
+                float bend = Bend(station);
+                if (Mathf.Abs(bend) > .15f && (lateral - besideSide) * bend < 0f && besideAhead > -2.5f)
+                    targetSpeed = Mathf.Min(targetSpeed, besideSpeed - 2f);
             }
             wanted = Mathf.Clamp(wanted, -HalfRoom, HalfRoom);
-            offset = Mathf.MoveTowards(offset, wanted, (Gentle ? 2f : Mathf.Lerp(4f, 8f, speed / 60f)) * dt);
+            // With a planned line the answer is how far off it to drive; the line itself sweeps across the road.
+            if (raceLine != null)
+                wanted -= line;
+            // Mid-corner the tyres have no grip to spare for changing lanes: cross the road on the straights and in
+            // the braking zones, and only drift across gently while turning.
+            float sweep = Mathf.Lerp(1f, .3f, Mathf.Clamp01(Mathf.Abs(Bend(station)) * 2f));
+            offset = Mathf.MoveTowards(offset, wanted, (Gentle ? 3f : Mathf.Lerp(4f, 8f, speed / 60f)) * sweep * dt);
 
             // Slow behind a car only while there is no room beside it.
             if (blocker >= 0 && Mathf.Abs(blockerSide - lateral) < PassClearance - .3f)
@@ -239,7 +260,8 @@ namespace BurnWindow
                 return;
             }
 
-            if (attacker >= 0 && (attackerSpeed - speed > -1f || attackerGap > -10f))
+            // Novices (easy) watch the road, not their mirrors: they do not defend.
+            if (attacker >= 0 && skill.Pace >= .8f && (attackerSpeed - speed > -1f || attackerGap > -10f))
             {
                 opponent = attacker;
                 switch (temperament.Defense)
