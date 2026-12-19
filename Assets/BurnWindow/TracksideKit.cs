@@ -20,12 +20,21 @@ namespace BurnWindow
 
         internal int Missing { get; private set; }
 
-        internal TracksideKit(Dictionary<string, Material> materials)
+        // The enclosed-venue pieces (halls and tunnels) from tools/blender/rr_enclosed_kit.py.
+        public const string EnclosedFolder = "Ground/Track/RR_ENC_";
+        public static readonly string[] EnclosedNames =
+        {
+            "TunnelRib", "TunnelLight", "TunnelFan", "TunnelPortal", "HallColumn", "HallTruss", "HallLight", "HallBillboard"
+        };
+
+        internal TracksideKit(Dictionary<string, Material> materials) : this(materials, Folder, Names) { }
+
+        internal TracksideKit(Dictionary<string, Material> materials, string folder, string[] names)
         {
             this.materials = materials;
-            foreach (string name in Names)
+            foreach (string name in names)
             {
-                GameObject prefab = Resources.Load<GameObject>(Folder + name);
+                GameObject prefab = Resources.Load<GameObject>(folder + name);
                 if (prefab == null)
                     Missing++;
                 prefabs[name] = prefab;

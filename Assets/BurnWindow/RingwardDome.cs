@@ -33,6 +33,16 @@ namespace BurnWindow
             MissingKitAssets = kit.Missing;
             if (kit.Missing > 0)
                 Debug.LogError($"{Title}: {kit.Missing} trackside kit models are missing from Resources/Ground/Track.");
+            TracksideKit enclosed = null;
+            if (Layout.Enclosed)
+            {
+                enclosed = new TracksideKit(materials, TracksideKit.EnclosedFolder, TracksideKit.EnclosedNames);
+                MissingKitAssets += enclosed.Missing;
+                if (enclosed.Missing > 0)
+                    Debug.LogError($"{Title}: {enclosed.Missing} enclosed kit models are missing from Resources/Ground/Track.");
+                if (Layout.Tunnel)
+                    FitCavern();
+            }
 
             foreach (int side in new[] { -1, 1 })
             {
@@ -80,7 +90,8 @@ namespace BurnWindow
             float standsTo = Mathf.Min(430f, startEnd - 40f);
             Stands(kit, venue, 70f, standsTo, outside, taken);
             (float from, float to) = LongestStraight(startEnd + 40f, Length - 60f);
-            if (to - from > 140f)
+            // Tunnels have no room beside the road outside the cavern.
+            if (to - from > 140f && !Layout.Tunnel)
                 Stands(kit, venue, from + 30f, to - 30f, outside, taken);
 
             Material apron = Textured("VesperConcrete", new Color(.50f, .47f, .44f), 5f);
@@ -119,7 +130,7 @@ namespace BurnWindow
                     Frame frame = Sample(s);
                     int side = (int)Mathf.Repeat(s / 115f, 2f) * 2 - 1;
                     Vector3 at = Ground(frame.At(side * (Shoulder + 1.6f)));
-                    if (!Clear(at, Shoulder + 1f, taken))
+                    if (!Clear(at, Shoulder + 1f, taken) || (Layout.Tunnel && !InCavern(s)))
                         continue;
                     GameObject sign = kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
                     Transform face = sign != null ? TracksideKit.Find(sign, "Sign_Face") : null;
@@ -127,7 +138,8 @@ namespace BurnWindow
                         face.GetComponent<Renderer>().sharedMaterial = BannerScreen(banners[bannerIndex++ % banners.Length]);
                     taken.Add((at, 3f));
                 }
-            for (float s = 20f; s < Length; s += 68f)
+            // Enclosed venues are lit from the roof or the tunnel crown instead of by light towers.
+            for (float s = 20f; s < Length && !Layout.Enclosed; s += 68f)
             {
                 Frame frame = Sample(s);
                 foreach (int side in new[] { -1, 1 })
@@ -147,13 +159,18 @@ namespace BurnWindow
 
             // Saw-cut patches, sealed cracks and drains from the kit, laid on the road's heightmap.
             surface?.LayPieces(venue, kit);
-            if (Night)
+            if (Night || Layout.Tunnel)
                 LightTheRoad(venue);
-            if (Layout.DomeWall)
+            if (Layout.Hall)
+                BuildHall(enclosed, venue, materials);
+            else if (Layout.Tunnel)
+                BuildTunnel(enclosed, venue, materials);
+            else if (Layout.DomeWall)
                 BuildWalledShell(venue, materials);
             else
                 BuildDomeShell(kit, venue, materials);
-            BuildSkyline(venue);
+            if (!Layout.Enclosed)
+                BuildSkyline(venue);
             StaticBatchingUtility.Combine(venue.gameObject);
             if (TrialVerification.Has("-dome-shots"))
                 venue.gameObject.AddComponent<RingwardDomeShots>().Course = this;
@@ -528,11 +545,12 @@ namespace BurnWindow
 
         // The walled dome: a solid wall that follows the circuit's outline, with posts, panels, support beams and banners,
         // and the glass dome springing from its top.
-        private void BuildWalledShell(Transform venue, Dictionary<string, Material> materials)
+        private void BuildWalledShell(Transform venue, Dictionary<string, Material> materials, float height = 15f, bool glazed = true)
         {
-            const float height = 15f, pitch = 12f, margin = 44f;
+            const float pitch = 12f, margin = 44f;
             DomeSpring = height;
             List<(Vector3 Point, Vector3 Outward)> outline = Outline(margin, pitch);
+            hallOutline = outline;
             Material panel = Textured("VesperConcrete", new Color(.84f, .80f, .71f), 4f);
             Material charcoal = materials["MAT_RR_Track_Charcoal"];
             Material orange = materials["MAT_RR_Track_Orange"];
@@ -584,7 +602,7 @@ namespace BurnWindow
                 }
 
                 // Every fourth post carries a rib up to the ridge.
-                if (i % 4 == 0)
+                if (glazed && i % 4 == 0)
                 {
                     Vector3 spring = a + Vector3.up * height, previous = spring;
                     for (int k = 1; k <= 14; k++)
@@ -595,6 +613,8 @@ namespace BurnWindow
                     }
                 }
             }
+            if (!glazed)
+                return;
             Beam(venue, DomeSouth + Vector3.up * (DomeSpring + DomeRise), DomeNorth + Vector3.up * (DomeSpring + DomeRise), 2.4f, 2.4f, charcoal);
             var rim = new List<Vector3>();
             for (int i = 0; i <= count; i++)
@@ -821,7 +841,10 @@ namespace BurnWindow
                 ("stands", 260f, 11f * Course.Infield, 3f, -32f * Course.Infield, 4f),
                 ("turn", Course.Length * .31f, 5f, 1.8f, -20f, 2f),
                 ("back", Course.Length * .6f, -10f, 8f, 35f, -6f),
-                ("high", 250f, 150f * Course.Infield, 55f, -75f * Course.Infield, -22f),
+                Course.Layout.Enclosed
+                    ? ("high", 250f, 9f * Course.Infield, Course.Layout.Hall ? 20f : 7.5f, -12f * Course.Infield, -12f)
+                    : ("high", 250f, 150f * Course.Infield, 55f, -75f * Course.Infield, -22f),
+                ("far", Course.Length * .8f, 0f, 3.5f, 0f, 3f),
             };
             // Each split arch from the approach, and the first large billboards from the road.
             var extra = new System.Collections.Generic.List<(string, float, float, float, float, float)>(views);

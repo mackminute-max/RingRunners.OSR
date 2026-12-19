@@ -17,8 +17,16 @@ namespace BurnWindow
         internal const int HoteiRingIndex = 5;
         internal const int XanaduTraverseIndex = 6;
         internal const int BeletCrossingIndex = 7;
+        // The traced Grand Prix circuits: two domed, two roofed halls, two tunnels.
+        internal const int LigeiaStrandIndex = 8;
+        internal const int PungaRingIndex = 9;
+        internal const int XanaduHallIndex = 10;
+        internal const int HoteiFoundryIndex = 11;
+        internal const int SotraBoreIndex = 12;
+        internal const int MenrvaDeepIndex = 13;
+        internal static readonly int[] TracedIndices =
+            { LigeiaStrandIndex, PungaRingIndex, XanaduHallIndex, HoteiFoundryIndex, SotraBoreIndex, MenrvaDeepIndex };
         private const float Runoff = 27f;
-        private const int SamplesPerSection = 40;
         // Paved circuits without split points and open roads keep the old evenly spread timing markers.
         private const int EvenMarkers = 9;
         private int Markers => GateStations.Length;
@@ -74,15 +82,16 @@ namespace BurnWindow
             Vector3[] points = Layout.Points;
             float[] bank = Layout.Bank;
             int sections = Closed ? points.Length : points.Length - 1;
-            int count = sections * SamplesPerSection + 1;
+            int samplesPerSection = Layout.Samples;
+            int count = sections * samplesPerSection + 1;
             var positions = new Vector3[count];
             var tilts = new float[count];
             frames = new Frame[count];
             distances = new float[count];
             for (int i = 0; i < count; i++)
             {
-                int section = Mathf.Min(sections - 1, i / SamplesPerSection);
-                float t = (float)(i - section * SamplesPerSection) / SamplesPerSection;
+                int section = Mathf.Min(sections - 1, i / samplesPerSection);
+                float t = (float)(i - section * samplesPerSection) / samplesPerSection;
                 Vector3 p = points[section];
                 Vector3 q = points[(section + 1) % points.Length];
                 Vector3 a = section > 0 ? points[section - 1] : Closed ? points[^1] : 2f * p - q;
@@ -176,7 +185,7 @@ namespace BurnWindow
 
             if (dome)
             {
-                Camera = LightDome(root);
+                Camera = Layout.Enclosed ? LightEnclosed(root) : LightDome(root);
                 return;
             }
 

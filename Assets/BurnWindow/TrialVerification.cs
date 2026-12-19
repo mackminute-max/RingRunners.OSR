@@ -62,7 +62,9 @@ namespace BurnWindow
         internal static bool GroundSmoke => !returningFromSolo && (Has("-ground-trial-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
-        internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke || WheelContactSmoke || RivalPaceSmoke;
+        internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke || WheelContactSmoke || RivalPaceSmoke ||
+            CircuitSmoke;
+        internal static bool CircuitSmoke => Has("-gp-circuits-smoke");
         internal static bool WheelContactSmoke => Has("-wheel-contact-smoke");
         internal static bool RivalPaceSmoke => Has("-rival-pace-smoke");
         internal static bool BikeArcadeSmoke => Has("-bike-arcade-smoke");
