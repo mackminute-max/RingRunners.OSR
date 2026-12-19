@@ -22,12 +22,16 @@ namespace BurnWindow
         internal static readonly (string Name, float Degrees)[] Boosts =
             { ("Off", 0f), ("Low", 6f), ("Standard", 12f), ("High", 20f) };
 
-        internal static float FieldOfView(float speed)
+        // Riding widens a little further at the top end: the bike sits lower and needs more sense of speed.
+        internal static float FieldOfView(float speed, bool riding = false)
         {
             ControllerTuning settings = DevPanel.Settings;
             float rest = settings.FieldOfView;
             float boost = settings.ReducedEffects ? 0f : Boosts[settings.SpeedWidening].Degrees;
-            return rest + boost * Mathf.Pow(Mathf.Clamp01(speed / 75f), .75f);
+            float widening = boost * Mathf.Pow(Mathf.Clamp01(speed / 75f), .75f);
+            if (riding)
+                widening += boost * .5f * Mathf.Pow(Mathf.Clamp01((speed - 30f) / 60f), 1.5f);
+            return rest + widening;
         }
 
         internal static void Show(Camera camera, float speed)
