@@ -7,12 +7,10 @@ namespace BurnWindow
 {
     internal sealed partial class GroundCourse : IGroundSurface
     {
-        internal const string Name = "Copper Ridge Run";
         internal const string Car = "Vanden V-240 Club";
-        internal const int CopperRidgeIndex = 0;
-        internal const int RingwardDomeIndex = 3;
-        internal const int KrakenIndex = 2;
-        internal const int DunehammerIndex = 4;
+        internal const int KrakenIndex = 0;
+        internal const int RingwardDomeIndex = 1;
+        internal const int DunehammerIndex = 2;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
@@ -52,7 +50,7 @@ namespace BurnWindow
             internal Vector3 At(float offset, float height = 0f) => Center + Right * offset + Up * height;
         }
 
-        internal GroundCourse(Transform root, int index = CopperRidgeIndex)
+        internal GroundCourse(Transform root, int index = RingwardDomeIndex)
         {
             Layout = GroundLayout.Get(index);
             Vector3[] points = Layout.Points;
@@ -124,7 +122,7 @@ namespace BurnWindow
                 runoffLeft = Strip(root, "Left embankment", -Runoff, -Shoulder, 0f, 0f, soil, true, dropLeft: true);
                 runoffRight = Strip(root, "Right embankment", Shoulder, Runoff, 0f, 0f, soil, true, dropRight: true);
             }
-            ground = Box(root, "Copper basin", new Vector3(Layout.Middle.x, Closed ? -4.2f : -5f, Layout.Middle.z),
+            ground = Box(root, "Basin", new Vector3(Layout.Middle.x, Closed ? -4.2f : -5f, Layout.Middle.z),
                 new Vector3(3000f, 8f, 3600f), Quaternion.identity, soil, true).GetComponent<Collider>();
             var railContact = new PhysicsMaterial("Guardrail contact")
             {
@@ -179,7 +177,7 @@ namespace BurnWindow
                 return;
             }
 
-            var sun = new GameObject("Copper Ridge sun", typeof(Light));
+            var sun = new GameObject("Course sun", typeof(Light));
             sun.transform.SetParent(root, false);
             sun.transform.rotation = Quaternion.Euler(37f, -38f, 0f);
             Light light = sun.GetComponent<Light>();

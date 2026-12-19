@@ -130,7 +130,7 @@ GameObject:
   - component: {fileID: 1660986930}
   - component: {fileID: 1660986929}
   m_Layer: 0
-  m_Name: Copper Ridge Run
+  m_Name: Ground Race
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

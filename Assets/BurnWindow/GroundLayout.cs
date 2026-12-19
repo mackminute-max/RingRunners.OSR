@@ -24,59 +24,31 @@ namespace BurnWindow
         internal float[] Markers { get; private set; }
 
         private static GroundLayout[] layouts;
-        private static GroundLayout[] Layouts => layouts ??= new[] { CopperRidge(), Oval(false), GrandPrix(), Oval(true), Dunehammer() };
+        private static GroundLayout[] Layouts => layouts ??= new[] { GrandPrix(), RingwardDome(), Dunehammer() };
 
         internal static int Count => Layouts.Length;
 
-        // Copper Ridge and the open Ringward Oval were built before the Blender trackside kit. They stay in the game
-        // as fixed test courses for the physics smoke runs, but the menus and the season only offer the kit tracks.
-        internal static bool Playable(int index) => index != GroundCourse.CopperRidgeIndex && index != 1;
         internal const int DefaultIndex = GroundCourse.RingwardDomeIndex;
 
         // The next course the menus offer, stepping by direction (1 or -1) from index.
-        internal static int Step(int index, int direction)
-        {
-            for (int i = 1; i <= Layouts.Length; i++)
-            {
-                int next = ((index + direction * i) % Layouts.Length + Layouts.Length) % Layouts.Length;
-                if (Playable(next))
-                    return next;
-            }
-            return DefaultIndex;
-        }
-        internal static GroundLayout Get(int index) => Layouts[index >= 0 && index < Layouts.Length ? index : 0];
+        internal static int Step(int index, int direction) =>
+            ((Valid(index) + direction) % Layouts.Length + Layouts.Length) % Layouts.Length;
+
+        // A saved course index from before the old courses were removed falls back to the default.
+        internal static int Valid(int index) => index >= 0 && index < Layouts.Length ? index : DefaultIndex;
+        internal static GroundLayout Get(int index) => Layouts[Valid(index)];
 
         internal string RecordId(bool motorcycle, int laps)
         {
-            if (!Closed)
-                return motorcycle ? TrialCourses.CopperRidgeBikeRecord : TrialCourses.CopperRidgeRecord;
             string course = Index switch
             {
-                1 => "ringward-oval", 3 => "ringward-dome", 4 => "dunehammer", _ => "kraken-grand-prix"
+                GroundCourse.RingwardDomeIndex => "ringward-dome", GroundCourse.DunehammerIndex => "dunehammer", _ => "kraken-grand-prix"
             };
             return $"{course}-{(motorcycle ? "mr12" : "stock")}-{laps}lap-v1";
         }
 
-        private static GroundLayout CopperRidge() => new()
-        {
-            Index = 0,
-            Name = GroundCourse.Name,
-            Description = "Uphill sweepers, a blind crest and downhill braking.",
-            RoadHalf = 5.8f,
-            Points = new Vector3[]
-            {
-                new(0, 2, 0), new(0, 2, 165), new(7, 9, 320), new(74, 22, 431),
-                new(194, 34, 451), new(300, 44, 497), new(317, 48, 589), new(249, 52, 688),
-                new(257, 48, 801), new(343, 32, 890), new(448, 14, 918), new(534, 7, 978),
-                new(534, 4, 1080), new(435, 4, 1149), new(386, 8, 1232), new(428, 14, 1352),
-                new(520, 13, 1482), new(527, 12, 1642)
-            },
-            Bank = new float[] { 0, 0, -2, -6, 1, 8, 8, -5, -6, 1, 4, 7, 9, -2, -8, -2, 3, 0 },
-            Middle = new Vector3(267f, 0f, 800f)
-        };
-
-        // Two 500 m straights joined by banked half circles of 130 m radius, run anticlockwise.
-        private static GroundLayout Oval(bool dome)
+        // Two 500 m straights joined by banked half circles of 130 m radius, run anticlockwise, under a dome.
+        private static GroundLayout RingwardDome()
         {
             const float straight = 500f, radius = 130f, bank = 10f;
             var points = new List<Vector3>();
@@ -103,11 +75,10 @@ namespace BurnWindow
             }
             return new GroundLayout
             {
-                Index = dome ? 3 : 1,
-                Name = dome ? "Ringward Dome" : "Ringward Oval",
-                Description = dome ? "The oval under a pressure dome, floodlit beneath Saturn." :
-                    "Flat-out straights and two banked turns.",
-                Dome = dome,
+                Index = GroundCourse.RingwardDomeIndex,
+                Name = "Ringward Dome",
+                Description = "The oval under a pressure dome, floodlit beneath Saturn.",
+                Dome = true,
                 Closed = true,
                 RoadHalf = 8f,
                 Points = points.ToArray(),
@@ -132,7 +103,7 @@ namespace BurnWindow
                 points[i] = new Vector3(plan[i].x, 0f, plan[i].y);
             return new GroundLayout
             {
-                Index = 2,
+                Index = GroundCourse.KrakenIndex,
                 Name = "Kraken Grand Prix",
                 Description = "Long straight, tight hairpins and a technical middle section, under a pressure dome.",
                 Dome = true,
@@ -164,7 +135,7 @@ namespace BurnWindow
                 points[i] = new Vector3(plan[i].x, 0f, plan[i].y);
             return new GroundLayout
             {
-                Index = 4,
+                Index = GroundCourse.DunehammerIndex,
                 Name = "Dunehammer",
                 Description = "Rally-cross on Titan: dirt, gravel, ice and a methane ford, with jumps and whoops.",
                 Offroad = true,

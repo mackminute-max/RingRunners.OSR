@@ -15,7 +15,7 @@ namespace BurnWindow.Editor
         private const string MenuScene = "Assets/BurnWindow/Scenes/CourseSelection.unity";
         private const string CityScene = "Assets/BurnWindow/Scenes/VesperDome.unity";
         private const string ProvingGroundScene = "Assets/BurnWindow/Scenes/Proving Ground.unity";
-        private const string GroundScene = "Assets/BurnWindow/Scenes/CopperRidgeRun.unity";
+        private const string GroundScene = "Assets/BurnWindow/Scenes/GroundRace.unity";
         private const string SwitchyardScene = "Assets/BurnWindow/Scenes/SwitchyardCut.unity";
         private const string KestrelScene = "Assets/BurnWindow/Scenes/KestrelTransferLoop.unity";
         private const string BreakwaterScene = "Assets/BurnWindow/Scenes/BreakwaterCircuit.unity";
@@ -76,7 +76,7 @@ namespace BurnWindow.Editor
             EnsureScene(BreakwaterScene, "Breakwater Circuit", typeof(BreakwaterRace));
             EnsureScene(KestrelScene, "Kestrel Transfer Loop", typeof(BreakwaterRace));
             EnsureScene(SwitchyardScene, "Switchyard Cut", typeof(BreakwaterRace));
-            EnsureScene(GroundScene, "Copper Ridge Run", typeof(GroundTimeTrial));
+            EnsureScene(GroundScene, "Ground Race", typeof(GroundTimeTrial));
             EnsureScene(CityScene, "Vesper Dome", typeof(VesperFreeRoam));
             EnsureScene(ProvingGroundScene, "Proving Ground", typeof(ProvingGround));
             EditorBuildSettings.scenes = new[]

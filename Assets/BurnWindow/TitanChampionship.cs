@@ -530,7 +530,7 @@ namespace BurnWindow
         internal const string SaveFile = "ground-championship.json";
         internal static readonly (string Scene, int CourseIndex)[] Courses =
         {
-            (TrialCourses.CopperRidge, 0)
+            (TrialCourses.GroundRace, GroundCourse.RingwardDomeIndex)
         };
         internal static GroundSeasonEvent Pending;
 

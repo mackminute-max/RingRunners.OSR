@@ -110,9 +110,7 @@ namespace BurnWindow
         internal const string Kestrel = "KestrelTransferLoop";
         internal const string VesperDome = "VesperDome";
         internal const string ProvingGround = "Proving Ground";
-        internal const string CopperRidge = "CopperRidgeRun";
-        internal const string CopperRidgeBikeRecord = "copper-ridge-mr12-v1";
-        internal const string CopperRidgeRecord = "copper-ridge-stock-v1";
+        internal const string GroundRace = "GroundRace";
         internal const string Switchyard = "SwitchyardCut";
         internal const string SwitchyardRecord = "switchyard-stock-v1";
         internal const string KestrelRecord = "kestrel-stock-v1";

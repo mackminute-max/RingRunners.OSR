@@ -24,7 +24,7 @@ EditorBuildSettings:
     path: Assets/BurnWindow/Scenes/SwitchyardCut.unity
     guid: 251cb9e2b6619bf4fa3f05cda410fb3e
   - enabled: 1
-    path: Assets/BurnWindow/Scenes/CopperRidgeRun.unity
+    path: Assets/BurnWindow/Scenes/GroundRace.unity
     guid: d5b06ddddeb5f1a4b8f5953db88a1495
   - enabled: 1
     path: Assets/BurnWindow/Scenes/VesperDome.unity

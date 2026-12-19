@@ -91,7 +91,7 @@ namespace BurnWindow
                 TrialVerification.DomeSmokeCourse >= 0 ? TrialVerification.DomeSmokeCourse :
                 TrialVerification.DunehammerDrive ? GroundCourse.DunehammerIndex : TitanHub.GroundCourseIndex);
             // The dome smoke races run two laps so the long Kraken lap fits the smoke time limit.
-            laps = !course.Closed ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
+            laps = !course.Closed || TrialVerification.GroundSmoke ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
             if (course.IsOffroad)
             {
                 // Dunehammer runs at the chosen Ground gravity like the other circuits (Earth by default); Mack found
@@ -132,7 +132,7 @@ namespace BurnWindow
                 arcade = new ArcadeRace(timing, rivals, difficulty, timeLimit, ids,
                     GridOffset, simulateContacts: false);
                 // Only the season venue pays career rewards; the other circuits are for practice.
-                if (seasonEvent == null && (course.Layout.Index == GroundCourse.CopperRidgeIndex || course.Layout.Index == GroundCourse.RingwardDomeIndex))
+                if (seasonEvent == null && course.Layout.Index == GroundCourse.RingwardDomeIndex)
                 {
                     arcade.CareerDiscipline = Discipline.Ground;
                     arcade.CareerEvent = RaceEvent.Find(Discipline.Ground, 0);
@@ -508,7 +508,7 @@ namespace BurnWindow
                 if (smokeTime > lastSmokeLog + 12f)
                 {
                     lastSmokeLog = smokeTime;
-                    Debug.Log($"COPPER RIDGE RUN gate {timing.Next}, station {station:F0}, speed {vehicle.Speed:F1}, gear {vehicle.Gear}, penalties {timing.Penalty:F0}");
+                    Debug.Log($"GROUND RUN gate {timing.Next}, station {station:F0}, speed {vehicle.Speed:F1}, gear {vehicle.Gear}, penalties {timing.Penalty:F0}");
                 }
                 if (smokeTime > 160f)
                     Fail($"Timed out at checkpoint {timing.Next}.");
@@ -661,14 +661,14 @@ namespace BurnWindow
             }
             if (!secondRun)
             {
-                Debug.Log($"COPPER RIDGE {(Riding ? "BIKE" : "CAR")} FIRST TIME {timing.AdjustedTime:F2}");
+                Debug.Log($"GROUND {(Riding ? "BIKE" : "CAR")} FIRST TIME {timing.AdjustedTime:F2}");
                 secondRun = true;
                 Restart();
                 launched = true;
             }
             else
             {
-                Debug.Log($"COPPER RIDGE {(Riding ? "MOTORCYCLE" : "GROUND")} TIME TRIAL SMOKE PASS: {timing.AdjustedTime:F2}; {maxContacts} loaded tires, acceleration, shifting, braking, saved best and ghost playback.");
+                Debug.Log($"GROUND {(Riding ? "MOTORCYCLE" : "GROUND")} TIME TRIAL SMOKE PASS: {timing.AdjustedTime:F2}; {maxContacts} loaded tires, acceleration, shifting, braking, saved best and ghost playback.");
                 Time.timeScale = 1f;
                 smoke = false;
                 StartCoroutine(TrialVerification.CheckSoloReturn(ChampionshipKind.Ground));
@@ -677,7 +677,7 @@ namespace BurnWindow
 
         private static void Fail(string message)
         {
-            Debug.LogError($"COPPER RIDGE GROUND TIME TRIAL SMOKE FAIL: {message}");
+            Debug.LogError($"GROUND GROUND TIME TRIAL SMOKE FAIL: {message}");
             Application.Quit(1);
         }
 
@@ -688,7 +688,7 @@ namespace BurnWindow
             {
                 TimedGates result = entry.Timing;
                 allFinished &= result.Finished && !entry.Retired;
-                Debug.Log($"COPPER RIDGE ARCADE {ArcadeRace.Names[entry.Index]}: {result.Elapsed:F2}s + {result.Penalty:F0}s; " +
+                Debug.Log($"GROUND ARCADE {ArcadeRace.Names[entry.Index]}: {result.Elapsed:F2}s + {result.Penalty:F0}s; " +
                     $"gate {result.Next}/{result.Gates.Length}.");
             }
             if (!allFinished)
@@ -706,7 +706,7 @@ namespace BurnWindow
                     return;
                 }
             }
-            Debug.Log("COPPER RIDGE ARCADE SMOKE PASS: all four racers finished.");
+            Debug.Log("GROUND ARCADE SMOKE PASS: all four racers finished.");
             Application.Quit(0);
         }
 
@@ -734,7 +734,7 @@ namespace BurnWindow
 
         private static void FailArcade(string message)
         {
-            Debug.LogError("COPPER RIDGE ARCADE SMOKE FAILED: " + message);
+            Debug.LogError("GROUND ARCADE SMOKE FAILED: " + message);
             Application.Quit(1);
         }
 

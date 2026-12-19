@@ -6,8 +6,8 @@ a methane ford, a canyon, a hairpin, the gully jump, the whoops and the kicker b
 ## Getting there
 
 1. Racing > Ground (or the Racing Hub's Ground page).
-2. Course: step to **Dunehammer**. Copper Ridge and the open Ringward Oval are no longer offered; the menus cycle
-   Kraken Grand Prix, Ringward Dome and Dunehammer.
+2. Course: step to **Dunehammer**. The Ground tracks are Kraken Grand Prix, Ringward Dome and Dunehammer (Copper
+   Ridge and the open Ringward Oval have been removed from the game).
 3. Car: **Vanden V-740R** (Offroad). Other cars run too, but they are tuned for tarmac.
 4. Sky: **Day** (amber haze, low sun) or **Night** (Saturnshine, headlight, lit paddock and gates).
 5. Solo time trial or Arcade race.

@@ -13,7 +13,7 @@
 #>
 param(
     [string]$Exe = (Join-Path $PSScriptRoot "..\Builds\RingRunners OSR\RingRunners OSR.exe"),
-    [string[]]$Only = @(),          # substring filters, e.g. -Only copper,vesper
+    [string[]]$Only = @(),          # substring filters, e.g. -Only dome,vesper
     [int]$TimeoutSeconds = 600
 )
 
@@ -29,7 +29,7 @@ $Flags = @(
     "-orbital-circuit-smoke", "-orbital-solo-smoke",
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
-    "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-wheel-contact-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
+    "-ground-trial-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-wheel-contact-smoke", "-ground-roll-smoke", "-ground-bike-smoke",
     "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke", "-rival-pace-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke",

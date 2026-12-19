@@ -177,7 +177,7 @@ namespace BurnWindow
                 TrialCourses.RedMeridian => FindAnyObjectByType<RedMeridianTimeTrial>(),
                 TrialCourses.VesperDome => FindAnyObjectByType<VesperFreeRoam>(),
                 TrialCourses.ProvingGround => FindAnyObjectByType<ProvingGround>(),
-                TrialCourses.CopperRidge => FindAnyObjectByType<GroundTimeTrial>(),
+                TrialCourses.GroundRace => FindAnyObjectByType<GroundTimeTrial>(),
                 TrialCourses.Breakwater or TrialCourses.Kestrel or TrialCourses.Switchyard => FindAnyObjectByType<BreakwaterRace>(),
                 _ => null
             };
@@ -1064,7 +1064,7 @@ namespace BurnWindow
             string scene = SceneManager.GetActiveScene().name;
             if (scene is TrialCourses.Breakwater or TrialCourses.Kestrel or TrialCourses.Switchyard)
                 DrawBreakwaterControls(x + 499, y + 137);
-            else if (scene is TrialCourses.CopperRidge or TrialCourses.VesperDome or TrialCourses.ProvingGround)
+            else if (scene is TrialCourses.GroundRace or TrialCourses.VesperDome or TrialCourses.ProvingGround)
             {
                 float cx = x + 499;
                 float cy = y + 137;

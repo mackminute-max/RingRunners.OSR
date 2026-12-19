@@ -29,7 +29,7 @@ namespace BurnWindow
             public float brakingDistanceMeters;
             public float topSpeedMetersPerSecond;
             public float skidpadLateralG;
-            public float copperRidgeLapSeconds;
+            public float domeLapSeconds;
             public float liftOffRearSlipDegrees;
             public float liftOffYawOvershootDegreesPerSecond;
         }
@@ -247,10 +247,10 @@ namespace BurnWindow
         {
             phase = Phase.Lap;
             pad.SetActive(false);
-            lapRoot = new GameObject("Handling test Copper Ridge");
+            lapRoot = new GameObject("Handling test Ringward Dome");
             lapRoot.transform.SetParent(root, false);
-            course = new GroundCourse(lapRoot.transform);
-            timing = new TimedGates(course.Gates, allowLapSkip: false);
+            course = new GroundCourse(lapRoot.transform, GroundCourse.RingwardDomeIndex);
+            timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
             car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
                 profile: GroundHandlingProfile.CreatePreset(preset), tuningOverride: stockTuning).Vehicle;
             station = 8f;
@@ -272,18 +272,18 @@ namespace BurnWindow
             timing.Step(previousPosition, position, dt);
             if (timing.MissedGates > 0 || timing.Collisions > 0)
             {
-                InvalidLap($"Copper Ridge run was invalid at gate {timing.Next} (misses {timing.MissedGates}, collisions {timing.Collisions}).", dt);
+                InvalidLap($"Ringward Dome lap was invalid at gate {timing.Next} (misses {timing.MissedGates}, collisions {timing.Collisions}).", dt);
                 return;
             }
             if (timing.Finished)
             {
-                results.copperRidgeLapSeconds = timing.Elapsed;
+                results.domeLapSeconds = timing.Elapsed;
                 StartLiftOff(dt);
                 return;
             }
             if (steps >= Mathf.RoundToInt(160f / dt))
             {
-                InvalidLap($"Copper Ridge run timed out at gate {timing.Next}.", dt);
+                InvalidLap($"Ringward Dome lap timed out at gate {timing.Next}.", dt);
                 return;
             }
             station = course.StationNear(position, station);
@@ -477,10 +477,10 @@ namespace BurnWindow
         private void LogPreset()
         {
             string label = $"GROUND HANDLING: {GroundHandlingProfile.PresetName(preset)} / Earth";
-            string lap = results.copperRidgeLapSeconds > 0f
-                ? FormattableString.Invariant($"{results.copperRidgeLapSeconds:F3} s") : "invalid";
+            string lap = results.domeLapSeconds > 0f
+                ? FormattableString.Invariant($"{results.domeLapSeconds:F3} s") : "invalid";
             Debug.Log(FormattableString.Invariant(
-                $"{label}, 0-100 {results.zeroTo100Seconds:F3} s, braking {results.brakingDistanceMeters:F3} m, top speed (20 s) {results.topSpeedMetersPerSecond:F3} m/s, skidpad {results.skidpadLateralG:F3} g, Copper Ridge {lap}"));
+                $"{label}, 0-100 {results.zeroTo100Seconds:F3} s, braking {results.brakingDistanceMeters:F3} m, top speed (20 s) {results.topSpeedMetersPerSecond:F3} m/s, skidpad {results.skidpadLateralG:F3} g, Ringward Dome {lap}"));
             GroundHandlingProfile handling = GroundHandlingProfile.CreatePreset(preset);
             Debug.Log(FormattableString.Invariant(
                 $"{label}, steering lock at 50/100/150 km/h: {handling.SteeringLock(50f / 3.6f):F2}/{handling.SteeringLock(SpeedAt100):F2}/{handling.SteeringLock(150f / 3.6f):F2} deg"));
@@ -554,7 +554,7 @@ namespace BurnWindow
             WithinTolerance(nameof(Metrics.brakingDistanceMeters), results.brakingDistanceMeters, baseline.brakingDistanceMeters, PaceTolerance) &
             WithinTolerance(nameof(Metrics.topSpeedMetersPerSecond), results.topSpeedMetersPerSecond, baseline.topSpeedMetersPerSecond, PaceTolerance) &
             WithinTolerance(nameof(Metrics.skidpadLateralG), results.skidpadLateralG, baseline.skidpadLateralG, GripTolerance) &
-            WithinTolerance(nameof(Metrics.copperRidgeLapSeconds), results.copperRidgeLapSeconds, baseline.copperRidgeLapSeconds, PaceTolerance) &
+            WithinTolerance(nameof(Metrics.domeLapSeconds), results.domeLapSeconds, baseline.domeLapSeconds, PaceTolerance) &
             CompareLiftMetric(nameof(Metrics.liftOffRearSlipDegrees), results.liftOffRearSlipDegrees, baseline.liftOffRearSlipDegrees) &
             CompareLiftMetric(nameof(Metrics.liftOffYawOvershootDegreesPerSecond), results.liftOffYawOvershootDegreesPerSecond,
                 baseline.liftOffYawOvershootDegreesPerSecond);
@@ -618,6 +618,6 @@ namespace BurnWindow
         // Extra driveable shapes on the pad, such as the class test's whoops.
         internal void Add(Collider collider) => extra.Add(collider);
         internal void ClearExtra() => extra.Clear();
-        public float Grip(Collider collider) => 1.37f; // Copper Ridge asphalt.
+        public float Grip(Collider collider) => 1.37f; // Ground course asphalt.
     }
 }

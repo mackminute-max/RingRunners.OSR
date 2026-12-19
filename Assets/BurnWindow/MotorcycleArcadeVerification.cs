@@ -6,12 +6,12 @@ namespace BurnWindow
 {
     // AI rider test of the arcade motorcycle with the handling players get (stock tuning, Earth gravity):
     // acceleration and top speed, braking, a tight low-speed slalom, steering response at speed, and flat-out
-    // hot laps on Kraken Grand Prix, Ringward Dome and Copper Ridge. On the Grand Prix it records the speed
+    // hot laps on Kraken Grand Prix and Ringward Dome. On the Grand Prix it records the speed
     // through the tightest corners, which the bike should carry like a racing motorcycle, and compares the lap
     // with the V-720R Sports car's.
     internal sealed class MotorcycleArcadeVerification
     {
-        // GROUND CLASS hot laps of the V-720R Sports car (arcade preset), Grand Prix / Ringward / Copper Ridge.
+        // GROUND CLASS hot laps of the V-720R Sports car (arcade preset), Grand Prix / Ringward Dome.
         private const float SportsGrandPrixLap = 65.36f;
         private const float HotLapPace = 200f;
         private const float BrakeFrom = 160f / 3.6f;
@@ -27,9 +27,8 @@ namespace BurnWindow
             ("Slalom, 20 m cones at 80 km/h", Kind.Slalom, 0, 20f, 80f / 3.6f),
             ("Full stick at 30 m/s", Kind.Steering, 0, 30f, 0f),
             ("Full stick at 70 m/s", Kind.Steering, 0, 70f, 0f),
-            ("Hot lap, Grand Prix", Kind.Lap, 2, 0f, 0f),
-            ("Hot lap, Ringward Dome (banked)", Kind.Lap, GroundCourse.RingwardDomeIndex, 0f, 0f),
-            ("Hot lap, Copper Ridge", Kind.Lap, GroundCourse.CopperRidgeIndex, 0f, 0f)
+            ("Hot lap, Grand Prix", Kind.Lap, GroundCourse.KrakenIndex, 0f, 0f),
+            ("Hot lap, Ringward Dome (banked)", Kind.Lap, GroundCourse.RingwardDomeIndex, 0f, 0f)
         };
 
         private readonly Transform root;
@@ -257,7 +256,7 @@ namespace BurnWindow
                     corner.Append(FormattableString.Invariant($" {corners[i]:F0} m {cornerSpeeds[i] * 3.6f:F0} km/h;"));
                     sum += cornerSpeeds[i];
                 }
-                if (Tests[test].Layout == 2)
+                if (Tests[test].Layout == GroundCourse.KrakenIndex)
                 {
                     grandPrixLap = clean ? timing.Elapsed : float.PositiveInfinity;
                     grandPrixCornerSpeed = sum / corners.Length;
@@ -271,7 +270,7 @@ namespace BurnWindow
                 return;
             }
             bike.Step(GroundTimeTrial.Guide(course, bike, station, true, HotLapPace), dt);
-            if (Shots && Tests[test].Layout == 2)
+            if (Shots && Tests[test].Layout == GroundCourse.KrakenIndex)
             {
                 bike.DrawWheels(System.Array.Empty<Transform>());
                 if (shot == 0 && elapsed > 1.5f) Capture("launch");

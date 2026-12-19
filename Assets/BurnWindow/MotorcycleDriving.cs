@@ -290,7 +290,7 @@ namespace BurnWindow
 
             float response = tuning.Get(GroundChannel.Response);
             float gripScale = tuning.Get(GroundChannel.Grip);
-            // Arcade grip in g: Copper Ridge asphalt (1.37) gives about 4 g, gravel much less.
+            // Arcade grip in g: ground course asphalt (1.37) gives about 4 g, gravel much less.
             float grip = 3.5f * surface * gripScale;
 
             // Line: the stick asks for a curvature; the lateral acceleration it implies is rate limited so

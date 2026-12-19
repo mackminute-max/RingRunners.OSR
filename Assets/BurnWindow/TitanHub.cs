@@ -95,9 +95,7 @@ namespace BurnWindow
             orbitalTrial = -1;
             hoverTrack = 0;
             GroundMotorcycle = false;
-            // The physics smoke runs still drive the retired Copper Ridge test course; players start on Ringward Dome.
-            GroundCourseIndex = TrialVerification.Active && TrialVerification.DomeSmokeCourse < 0
-                ? GroundCourse.CopperRidgeIndex : GroundLayout.DefaultIndex;
+            GroundCourseIndex = GroundLayout.DefaultIndex;
             GroundLaps = 3;
             titanModified = orbitalModified = false;
             wing = controller = tug = verniers = true;
@@ -413,10 +411,10 @@ namespace BurnWindow
         private void BuildGroundActions()
         {
             GroundLayout layout = GroundLayout.Get(GroundCourseIndex);
-            Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.TimeTrial));
+            Add("Start solo time trial", () => RaceLaunch.Load(TrialCourses.GroundRace, RaceMode.TimeTrial));
             Add(GroundMotorcycle ? "Vehicle   /   Motorcycle" : "Vehicle   /   Car", () => GroundMotorcycle = !GroundMotorcycle);
             Add("Free roam   /   Vesper Dome", () => RaceLaunch.Load(TrialCourses.VesperDome, RaceMode.TimeTrial));
-            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.CopperRidge, RaceMode.Arcade));
+            Add("Start Arcade race", () => RaceLaunch.Load(TrialCourses.GroundRace, RaceMode.Arcade));
             Add("Proving ground", () => RaceLaunch.Load(TrialCourses.ProvingGround, RaceMode.TimeTrial), !GroundMotorcycle);
             Add($"Handling   /   {GroundHandlingProfile.PresetName(DevPanel.Settings.GroundPreset)}",
                 DevPanel.CycleGroundPreset, !GroundMotorcycle);
