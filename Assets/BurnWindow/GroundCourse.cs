@@ -11,6 +11,15 @@ namespace BurnWindow
         internal const int KrakenIndex = 0;
         internal const int RingwardDomeIndex = 1;
         internal const int DunehammerIndex = 2;
+        // The traced Grand Prix circuits: two domed, two roofed halls, two tunnels.
+        internal const int LigeiaStrandIndex = 3;
+        internal const int PungaRingIndex = 4;
+        internal const int XanaduHallIndex = 5;
+        internal const int HoteiFoundryIndex = 6;
+        internal const int SotraBoreIndex = 7;
+        internal const int MenrvaDeepIndex = 8;
+        internal static readonly int[] TracedIndices =
+            { LigeiaStrandIndex, PungaRingIndex, XanaduHallIndex, HoteiFoundryIndex, SotraBoreIndex, MenrvaDeepIndex };
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
         private const int Markers = 9;
@@ -173,7 +182,7 @@ namespace BurnWindow
 
             if (dome)
             {
-                Camera = LightDome(root);
+                Camera = Layout.Enclosed ? LightEnclosed(root) : LightDome(root);
                 return;
             }
 

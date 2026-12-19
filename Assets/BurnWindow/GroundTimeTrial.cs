@@ -41,6 +41,7 @@ namespace BurnWindow
         private GroundClassVerification classCheck;
         private MotorcycleArcadeVerification bikeArcadeCheck;
         private WheelContactVerification contactCheck;
+        private CircuitVerification circuitCheck;
         private GroundRivalPaceVerification rivalPaceCheck;
 
         private void Awake()
@@ -48,6 +49,12 @@ namespace BurnWindow
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.CircuitSmoke)
+            {
+                circuitCheck = new CircuitVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.WheelContactSmoke)
             {
                 contactCheck = new WheelContactVerification(transform);
@@ -345,7 +352,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -400,6 +407,11 @@ namespace BurnWindow
             if (contactCheck != null)
             {
                 contactCheck.Step(dt);
+                return;
+            }
+            if (circuitCheck != null)
+            {
+                circuitCheck.Step(dt);
                 return;
             }
             if (rivalPaceCheck != null)
@@ -772,7 +784,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));
