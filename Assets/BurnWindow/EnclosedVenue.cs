@@ -255,7 +255,7 @@ namespace BurnWindow
             List<(Vector3 Point, Vector3 Outward)> outline = hallOutline;
             bool foundry = Layout.Index == HoteiFoundryIndex;
             Material roof = Textured("VesperConcrete", foundry ? new Color(.30f, .27f, .25f) : new Color(.26f, .28f, .31f), 10f);
-            Material skylight = Glow(foundry ? new Color(1f, .78f, .5f) : new Color(.75f, .88f, 1f), 1.1f);
+            Material skylight = Glow(foundry ? new Color(.85f, .62f, .38f) : new Color(.55f, .68f, .82f), .55f);
 
             // Roof: a fan over the convex outline, facing down.
             Vector3 centre = Vector3.zero;

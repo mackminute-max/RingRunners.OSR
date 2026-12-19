@@ -29,7 +29,7 @@ $Flags = @(
     "-orbital-circuit-smoke", "-orbital-solo-smoke",
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
-    "-ground-trial-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-wheel-contact-smoke", "-ground-roll-smoke", "-ground-bike-smoke",
+    "-ground-trial-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-gp-circuits-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-wheel-contact-smoke", "-ground-roll-smoke", "-ground-bike-smoke",
     "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke", "-rival-pace-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke",

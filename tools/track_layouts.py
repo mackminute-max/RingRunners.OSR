@@ -151,8 +151,9 @@ def resample(curve, spacing):
     return np.stack([np.interp(t, s, closed[:, 0]), np.interp(t, s, closed[:, 1])], axis=1)
 
 
-def relax(pts, dmin=34.0, rmin=22.0, iterations=400):
+def relax(pts, dmin=34.0, rmin=19.0, iterations=500, stray=1e9):
     p = resample(catmull(pts), 8.0)
+    original = resample(catmull(pts), 2.0)
     for it in range(iterations):
         n = len(p)
         seg = np.linalg.norm(np.diff(np.vstack([p, p[:1]]), axis=0), axis=1)
@@ -178,9 +179,19 @@ def relax(pts, dmin=34.0, rmin=22.0, iterations=400):
         # spread the fix over neighbours too
         tight2 = np.convolve(np.tile(tight.astype(float), 3), np.ones(9), 'same')[n:2 * n] > 0
         p = np.where(tight2[:, None], p + (mid - p) * .08, p)
+        # Keep the drawn shape: no point strays more than `stray` metres from the traced line.
+        near = np.argmin(np.linalg.norm(p[:, None] - original[None], axis=2), axis=1)
+        off = p - original[near]
+        dist = np.linalg.norm(off, axis=1)
+        far = dist > stray
+        p[far] = original[near[far]] + off[far] / dist[far, None] * stray
         if it % 10 == 9:
             p = resample(p, 8.0)
-    return resample(p, 20.0)
+    # Taubin smoothing: removes the small wobble the relaxation leaves without shrinking the corners.
+    for _ in range(30):
+        for f in (.5, -.53):
+            p = p + f * ((np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0)) / 2 - p)
+    return resample(p, 8.0)
 
 
 def main():

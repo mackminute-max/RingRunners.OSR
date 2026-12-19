@@ -610,7 +610,9 @@ namespace BurnWindow
                 braking *= planned.BrakingScale;
             }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
-            float horizon = arcadeCar || riding ? 260f : 105f;
+            // Past about 290 km/h the stop to a 20 m hairpin is longer than 260 m, so the horizon grows with speed.
+            float horizon = arcadeCar || riding
+                ? Mathf.Max(260f, vehicle.Speed * vehicle.Speed / (2f * braking) + 40f) : 105f;
             // On loose ground (Dunehammer) the guide plans with the grip under the line, and arrives at jumps and the
             // ford at their advised speeds.
             float looseGrip = vehicle is GroundDriving tyres ? tyres.LooseSurfaceGrip : 0f;
@@ -621,6 +623,10 @@ namespace BurnWindow
                 float change = Mathf.Abs(Vector3.SignedAngle(a, b, Vector3.up)) * Mathf.Deg2Rad;
                 float surface = course.IsOffroad ? 1f - (1f - course.CentreGrip(station + ahead)) * (1f - looseGrip) : 1f;
                 float curveSpeedSquared = cornering * surface * 14f / Mathf.Max(.005f, change);
+                // A bike can't hold its full lean grip through a tight hairpin (it has to stand up to drive out),
+                // so below 60 m radius it plans with less, down to about two thirds at 18 m.
+                if (riding)
+                    curveSpeedSquared *= Mathf.Lerp(.66f, 1f, Mathf.InverseLerp(18f, 60f, 14f / Mathf.Max(.005f, change)));
                 float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * surface * ahead);
                 targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
                 float advised = course.AdvisedSpeed(station + ahead);

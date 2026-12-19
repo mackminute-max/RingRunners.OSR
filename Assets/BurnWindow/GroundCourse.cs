@@ -21,7 +21,6 @@ namespace BurnWindow
         internal static readonly int[] TracedIndices =
             { LigeiaStrandIndex, PungaRingIndex, XanaduHallIndex, HoteiFoundryIndex, SotraBoreIndex, MenrvaDeepIndex };
         private const float Runoff = 27f;
-        private const int SamplesPerSection = 40;
         private const int Markers = 9;
         private readonly Frame[] frames;
         private readonly float[] distances;
@@ -65,15 +64,16 @@ namespace BurnWindow
             Vector3[] points = Layout.Points;
             float[] bank = Layout.Bank;
             int sections = Closed ? points.Length : points.Length - 1;
-            int count = sections * SamplesPerSection + 1;
+            int samplesPerSection = Layout.Samples;
+            int count = sections * samplesPerSection + 1;
             var positions = new Vector3[count];
             var tilts = new float[count];
             frames = new Frame[count];
             distances = new float[count];
             for (int i = 0; i < count; i++)
             {
-                int section = Mathf.Min(sections - 1, i / SamplesPerSection);
-                float t = (float)(i - section * SamplesPerSection) / SamplesPerSection;
+                int section = Mathf.Min(sections - 1, i / samplesPerSection);
+                float t = (float)(i - section * samplesPerSection) / samplesPerSection;
                 Vector3 p = points[section];
                 Vector3 q = points[(section + 1) % points.Length];
                 Vector3 a = section > 0 ? points[section - 1] : Closed ? points[^1] : 2f * p - q;

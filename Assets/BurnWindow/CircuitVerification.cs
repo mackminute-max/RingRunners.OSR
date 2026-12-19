@@ -11,17 +11,17 @@ namespace BurnWindow
     internal sealed class CircuitVerification
     {
         private const float Pace = 200f, Cap = 240f;
-        private const int RejoinLimit = 1;
+        private const int RejoinLimit = 1, HitLimit = 2;
 
         private readonly Transform root;
         private readonly int[] circuits;
         private int circuit, failures;
-        private bool riding, done;
+        private bool riding, done, bikeOnly;
         private GameObject lapRoot;
         private GroundCourse course;
         private IGroundVehicle car;
         private TimedGates timing;
-        private float station, elapsed, top;
+        private float station, elapsed, top, stuck;
         private int rejoins;
         private Vector3 previous;
         private readonly StringBuilder summary = new();
@@ -34,6 +34,8 @@ namespace BurnWindow
             int only = Array.IndexOf(TrialVerification.Arguments, "-gp-circuit-only");
             if (only >= 0 && only + 1 < TrialVerification.Arguments.Length && int.TryParse(TrialVerification.Arguments[only + 1], out int index))
                 circuits = new[] { index };
+            // -gp-circuit-bike: only the V-280R laps.
+            bikeOnly = riding = TrialVerification.Has("-gp-circuit-bike");
         }
 
         internal void Step(float dt)
@@ -45,7 +47,14 @@ namespace BurnWindow
                 Begin();
                 return;
             }
+            int missedBefore = timing.MissedGates;
             timing.Step(previous, car.Body.position, dt);
+            if (timing.MissedGates > missedBefore)
+            {
+                GroundCourse.Frame gate = course.Sample(course.StationNear(car.Body.position, station));
+                Debug.Log(FormattableString.Invariant(
+                    $"CIRCUIT: {course.Title} missed gate {timing.NextPhysicalGate} at {station:F0} m, offset {Vector3.Dot(car.Body.position - gate.Center, gate.Right):F1} m, height {car.Body.position.y - gate.Center.y:F1} m, speed {car.Speed:F0} m/s"));
+            }
             previous = car.Body.position;
             elapsed += dt;
             top = Mathf.Max(top, car.Body.linearVelocity.magnitude);
@@ -54,10 +63,13 @@ namespace BurnWindow
             bool fallen = car is MotorcycleDriving bike && bike.Fallen;
             bool lost = Mathf.Abs(Vector3.Dot(car.Body.position - at.Center, at.Right)) > course.RoadHalf + 6f ||
                 car.Body.position.y < at.Center.y - 4f || fallen || Vector3.Dot(car.Body.rotation * Vector3.up, Vector3.up) < .2f;
-            if (lost)
+            stuck = car.Speed < 2f && elapsed > 3f ? stuck + dt : 0f;
+            if (lost || stuck > 4f)
             {
                 rejoins++;
-                Debug.Log(FormattableString.Invariant($"CIRCUIT: {course.Title} rejoin at {station:F0} m"));
+                Debug.Log(FormattableString.Invariant(
+                    $"CIRCUIT: {course.Title} rejoin at {station:F0} m ({(stuck > 4f ? "stopped" : fallen ? "fell" : "left the road")}, offset {Vector3.Dot(car.Body.position - at.Center, at.Right):F1} m)"));
+                stuck = 0f;
                 GroundCourse.Frame back = course.Sample(station + 10f);
                 car.Reset(back.At(0f, .3f), back.Rotation, 12f);
                 Physics.SyncTransforms();
@@ -77,8 +89,10 @@ namespace BurnWindow
             lapRoot.transform.SetParent(root, false);
             course = new GroundCourse(lapRoot.transform, circuits[circuit]);
             timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
-            (IGroundVehicle created, Transform _, Transform[] _) = GroundTimeTrial.CreateVehicle(lapRoot.transform, course, riding, _ => { },
-                profile: riding ? null : GroundHandlingProfile.Club());
+            // The car runs the player's default (arcade) handling with stock tuning, as GroundClassVerification's hot laps do.
+            (IGroundVehicle created, Transform _, Transform[] _) = GroundTimeTrial.CreateVehicle(lapRoot.transform, course, riding, Contact,
+                profile: riding ? null : GroundHandlingProfile.CreatePreset(GroundHandlingProfile.DefaultPreset, GroundHandlingProfile.Club()),
+                tuningOverride: riding ? null : new GroundTuning());
             car = created;
             car.Body.interpolation = RigidbodyInterpolation.None;
             station = 8f;
@@ -90,12 +104,27 @@ namespace BurnWindow
             rejoins = 0;
         }
 
+        // Hard contacts with walls, barriers or kit pieces.
+        private void Contact(Collision collision)
+        {
+            if (collision.relativeVelocity.magnitude < 6f || timing == null)
+                return;
+            timing.AddCollision();
+            GroundCourse.Frame frame = course.Sample(station);
+            float offset = Vector3.Dot(car.Body.position - frame.Center, frame.Right);
+            Debug.Log(FormattableString.Invariant(
+                $"CIRCUIT: {course.Title} hit {collision.collider.name} at {station:F0} m, {collision.relativeVelocity.magnitude:F0} m/s, offset {offset:F1} m, speed {car.Speed:F0} m/s"));
+        }
+
         private void Finish()
         {
             string label = $"{(riding ? "V-280R" : "V-720R")} / {course.Title}";
-            bool pass = timing.Finished && rejoins <= RejoinLimit && course.MissingKitAssets == 0;
+            if (timing.MissedGates > 0 || !timing.Finished)
+                Debug.Log(FormattableString.Invariant(
+                    $"CIRCUIT: {label} cut at {station:F0} m, speed {car.Speed:F1} m/s, next gate {timing.NextPhysicalGate}, missed {timing.MissedGates}"));
+            bool pass = timing.Finished && rejoins <= RejoinLimit && timing.Collisions <= HitLimit && course.MissingKitAssets == 0;
             string line = FormattableString.Invariant(
-                $"{label}: {(pass ? "PASS" : "FAIL")} lap {(timing.Finished ? $"{elapsed:F1} s" : "not finished")}, {course.Length:F0} m, average {course.Length / elapsed * 3.6f:F0} km/h, top {top * 3.6f:F0} km/h, rejoins {rejoins}, missing kit models {course.MissingKitAssets}");
+                $"{label}: {(pass ? "PASS" : "FAIL")} lap {(timing.Finished ? $"{elapsed:F1} s" : "not finished")}, {course.Length:F0} m, average {course.Length / elapsed * 3.6f:F0} km/h, top {top * 3.6f:F0} km/h, rejoins {rejoins}, hits {timing.Collisions}, missing kit models {course.MissingKitAssets}");
             Debug.Log("CIRCUIT: " + line);
             summary.AppendLine(line);
             if (!pass)
@@ -109,7 +138,7 @@ namespace BurnWindow
                 riding = true;
                 return;
             }
-            riding = false;
+            riding = bikeOnly;
             if (++circuit < circuits.Length)
                 return;
             done = true;
