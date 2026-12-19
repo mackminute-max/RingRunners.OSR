@@ -44,6 +44,7 @@ namespace BurnWindow
         private GroundClassVerification classCheck;
         private MotorcycleArcadeVerification bikeArcadeCheck;
         private WheelContactVerification contactCheck;
+        private CircuitVerification circuitCheck;
         private GroundRivalPaceVerification rivalPaceCheck;
 
         private void Awake()
@@ -51,6 +52,12 @@ namespace BurnWindow
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.CircuitSmoke)
+            {
+                circuitCheck = new CircuitVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.WheelContactSmoke)
             {
                 contactCheck = new WheelContactVerification(transform);
@@ -92,17 +99,17 @@ namespace BurnWindow
             // Season rounds are run on Ringward Dome.
             course = new GroundCourse(transform, seasonEvent != null ? GroundCourse.RingwardDomeIndex :
                 TrialVerification.DomeSmokeCourse >= 0 ? TrialVerification.DomeSmokeCourse :
-                TrialVerification.DunehammerDrive ? GroundCourse.DunehammerIndex : TitanHub.GroundCourseIndex);
+                TrialVerification.DunehammerDrive ? TrialVerification.OffroadCourse : TitanHub.GroundCourseIndex);
             // The dome smoke races run two laps so the long Kraken lap fits the smoke time limit.
             laps = !course.Closed || TrialVerification.GroundSmoke ? 1 : TrialVerification.DomeSmokeCourse >= 0 ? 2 : TitanHub.GroundLaps;
             if (course.IsOffroad)
             {
                 // Dunehammer runs at the chosen Ground gravity like the other circuits (Earth by default); Mack found
                 // the lighter Offroad balance gravity too floaty.
-                if (TrialVerification.DunehammerDrive)
-                    laps = 3;
+                if (TrialVerification.DunehammerDrive && course.Closed)
+                    laps = course.Length < 2000f ? 4 : course.Length > 3500f ? 2 : 3;
             }
-            timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             // Verification runs can put a given car on the grid: -ground-car vanden-v990x.
@@ -131,7 +138,8 @@ namespace BurnWindow
                 // Motorcycles lap more slowly, so they get longer, and so do longer laps
                 // (Kraken Grand Prix takes well over 100 s).
                 float lapLimit = Mathf.Max(useBike ? 180f : 100f, course.Length / (useBike ? 11f : 16f));
-                float timeLimit = course.Closed ? lapLimit * laps : useBike ? 220f : 150f;
+                // A point-to-point gets the same allowance as one lap of its length.
+                float timeLimit = course.Closed ? lapLimit * laps : Mathf.Max(useBike ? 220f : 150f, lapLimit);
                 arcade = new ArcadeRace(timing, rivals, difficulty, timeLimit, ids,
                     GridOffset, simulateContacts: false);
                 // Only the season venue pays career rewards; the other circuits are for practice.
@@ -343,6 +351,7 @@ namespace BurnWindow
                     along = along > (span + course.Length) * .5f ? 0f : span;
                 return Mathf.Repeat(from + along, course.Length);
             }
+            next = Mathf.Min(next, gates - 1);
             float previous = next == 0 ? 0f : course.GateStations[next - 1] + 1f;
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
@@ -375,7 +384,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -430,6 +439,11 @@ namespace BurnWindow
             if (contactCheck != null)
             {
                 contactCheck.Step(dt);
+                return;
+            }
+            if (circuitCheck != null)
+            {
+                circuitCheck.Step(dt);
                 return;
             }
             if (rivalPaceCheck != null)
@@ -514,7 +528,13 @@ namespace BurnWindow
                     }
                     offroadCheck.Step(dt, station);
                     input = Guide(course, vehicle, station, false, DriveTarget);
-                    if (offroadCheck.Time > 200f * laps)
+                    // -offroad-debug traces the guide four times a second: how a course's AI line goes wrong.
+                    if (TrialVerification.Has("-offroad-debug") && Mathf.Repeat(Time.fixedTime, .25f) < dt)
+                    {
+                        GroundCourse.Frame f = course.Sample(station);
+                        Debug.Log(System.FormattableString.Invariant($"OFFROAD TRACE st {station:F1} off {Vector3.Dot(vehicle.Body.position - f.Center, f.Right):F2} dy {vehicle.Body.position.y - f.Center.y:F2} v {vehicle.Speed:F1} steer {input.Steer:F2} thr {input.Throttle:F2} brk {input.Brake:F2} contacts {vehicle.Contacts} up {Vector3.Dot(vehicle.Body.rotation * Vector3.up, Vector3.up):F2}"));
+                    }
+                    if (offroadCheck.Time > Mathf.Max(200f, course.Length / 13f) * laps)
                     {
                         offroadCheck.Verify(true, out string report);
                         FailDrive($"Timed out at checkpoint {timing.Next}. {report}");
@@ -628,7 +648,9 @@ namespace BurnWindow
                 braking *= planned.BrakingScale;
             }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
-            float horizon = arcadeCar || riding ? 260f : 105f;
+            // Past about 290 km/h the stop to a 20 m hairpin is longer than 260 m, so the horizon grows with speed.
+            float horizon = arcadeCar || riding
+                ? Mathf.Max(260f, vehicle.Speed * vehicle.Speed / (2f * braking) + 40f) : 105f;
             // On loose ground (Dunehammer) the guide plans with the grip under the line, and arrives at jumps and the
             // ford at their advised speeds.
             float looseGrip = vehicle is GroundDriving tyres ? tyres.LooseSurfaceGrip : 0f;
@@ -639,6 +661,10 @@ namespace BurnWindow
                 float change = Mathf.Abs(Vector3.SignedAngle(a, b, Vector3.up)) * Mathf.Deg2Rad;
                 float surface = course.IsOffroad ? 1f - (1f - course.CentreGrip(station + ahead)) * (1f - looseGrip) : 1f;
                 float curveSpeedSquared = cornering * surface * 14f / Mathf.Max(.005f, change);
+                // A bike can't hold its full lean grip through a tight hairpin (it has to stand up to drive out),
+                // so below 50 m radius it plans with less, down to 70% at 18 m.
+                if (riding)
+                    curveSpeedSquared *= Mathf.Lerp(.7f, 1f, Mathf.InverseLerp(18f, 50f, 14f / Mathf.Max(.005f, change)));
                 float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * surface * ahead);
                 targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
                 float advised = course.AdvisedSpeed(station + ahead);
@@ -752,7 +778,7 @@ namespace BurnWindow
                 FailDrive(report);
                 return;
             }
-            Debug.Log($"DUNEHAMMER DRIVE SMOKE PASS ({sky}, gravity {-Physics.gravity.y:F1}): " + report);
+            Debug.Log($"DUNEHAMMER DRIVE SMOKE PASS ({course.Title}, {sky}, gravity {-Physics.gravity.y:F1}): " + report);
             Application.Quit(0);
         }
 
@@ -802,7 +828,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));

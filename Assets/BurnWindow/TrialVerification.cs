@@ -62,7 +62,9 @@ namespace BurnWindow
         internal static bool GroundSmoke => !returningFromSolo && (Has("-ground-trial-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
-        internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke || WheelContactSmoke || RivalPaceSmoke;
+        internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke || WheelContactSmoke || RivalPaceSmoke ||
+            CircuitSmoke;
+        internal static bool CircuitSmoke => Has("-gp-circuits-smoke");
         internal static bool WheelContactSmoke => Has("-wheel-contact-smoke");
         internal static bool RivalPaceSmoke => Has("-rival-pace-smoke");
         internal static bool BikeArcadeSmoke => Has("-bike-arcade-smoke");
@@ -70,9 +72,23 @@ namespace BurnWindow
         // Arcade races on the domed circuits, which also check that the trackside kit loaded.
         internal static int DomeSmokeCourse => Has("-ringward-dome-smoke") ? GroundCourse.RingwardDomeIndex :
             Has("-kraken-dome-smoke") ? GroundCourse.KrakenIndex :
-            Has("-dunehammer-smoke") ? GroundCourse.DunehammerIndex : -1;
-        // Solo AI laps of Dunehammer in the V-740R, with jump, surface and lap time checks.
+            Has("-dunehammer-smoke") ? OffroadCourse : -1;
+        // Solo AI laps of an offroad course in the V-740R, with jump, surface and lap time checks.
         internal static bool DunehammerDrive => Has("-dunehammer-drive-smoke");
+        // The offroad course the offroad checks run on: Dunehammer unless -offroad-course names another by its key
+        // (selk-drop, ligeia-knot, hotei-ring, xanadu-traverse, belet-crossing).
+        internal static int OffroadCourse
+        {
+            get
+            {
+                int at = Array.IndexOf(Arguments, "-offroad-course");
+                if (at >= 0 && at + 1 < Arguments.Length)
+                    for (int i = 0; i < GroundLayout.Count; i++)
+                        if (GroundLayout.Get(i).Key == Arguments[at + 1])
+                            return i;
+                return GroundCourse.DunehammerIndex;
+            }
+        }
         internal static bool GroundChampionshipSmoke => Has("-ground-championship-smoke");
 
         internal static IEnumerator StartGroundRace(TitanHub hub)

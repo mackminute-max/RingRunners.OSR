@@ -297,7 +297,7 @@ namespace BurnWindow
                 lapRoot = new GameObject("Class test lap");
                 lapRoot.transform.SetParent(root, false);
                 course = new GroundCourse(lapRoot.transform, Tests[test].Layout);
-                timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+                timing = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
                 car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
                     profile: Profile(), tuningOverride: stockTuning).Vehicle;
                 station = 8f;
@@ -355,7 +355,7 @@ namespace BurnWindow
                 motions = new RaceMotion[Field.Length];
                 for (int i = 0; i < Field.Length; i++)
                 {
-                    clocks[i] = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+                    clocks[i] = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
                     field[i] = new GroundRival(lapRoot.transform, course, Field[i], ArcadeDifficulty.Hard, Profile(),
                         false, stockTuning);
                     float lane = GroundTimeTrial.GridLane;

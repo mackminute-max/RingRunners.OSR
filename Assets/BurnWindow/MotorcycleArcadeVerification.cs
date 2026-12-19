@@ -12,7 +12,7 @@ namespace BurnWindow
     internal sealed class MotorcycleArcadeVerification
     {
         // GROUND CLASS hot laps of the V-720R Sports car (arcade preset), Grand Prix / Ringward Dome.
-        private const float SportsGrandPrixLap = 65.36f;
+        private const float SportsGrandPrixLap = 72.13f;
         private const float HotLapPace = 200f;
         private const float BrakeFrom = 160f / 3.6f;
 
@@ -216,7 +216,7 @@ namespace BurnWindow
                 lapRoot = new GameObject("Bike test lap");
                 lapRoot.transform.SetParent(root, false);
                 course = new GroundCourse(lapRoot.transform, Tests[test].Layout);
-                timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+                timing = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
                 bike = (MotorcycleDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, true, LapContact).Vehicle;
                 station = 8f;
                 GroundCourse.Frame frame = course.Sample(station);

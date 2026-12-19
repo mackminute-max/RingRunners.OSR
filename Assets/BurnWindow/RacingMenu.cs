@@ -215,8 +215,9 @@ namespace BurnWindow
                 page.Add("AI pace", value: difficulty.ToString(), change: direction =>
                     RaceLaunch.SetDifficulty(GroundRace, (ArcadeDifficulty)(((int)difficulty + direction + 3) % 3)));
             }
-            page.Add("Sky", value: layout.Dome || layout.Offroad ? TitanHub.GroundNight ? "Night" : "Day" : "Open sky",
-                change: _ => TitanHub.ToggleGroundSky(), enabled: layout.Dome || layout.Offroad);
+            bool sky = (layout.Dome || layout.Offroad) && !layout.Enclosed;
+            page.Add("Sky", value: layout.Enclosed ? "Indoors" : sky ? TitanHub.GroundNight ? "Night" : "Day" : "Open sky",
+                change: _ => TitanHub.ToggleGroundSky(), enabled: sky);
             string record = layout.RecordId(TitanHub.GroundMotorcycle, Laps);
             personalBest = new TrialRecordStore(record, TrialVerification.Folder).Read();
         }
