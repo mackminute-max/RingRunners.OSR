@@ -29,6 +29,11 @@ namespace BurnWindow
         internal bool Enclosed => Hall || Tunnel;
         // Spline samples between two layout points.
         internal int Samples { get; private set; } = 40;
+        // Paved circuits: plan points (x, z) where a split gate ends each zone of the lap (plans/split-gates.md).
+        // Gate 0 is always start/finish; each split slides to the nearest clear straight bit of road.
+        internal Vector2[] SplitPoints { get; private set; }
+        // Large lit billboards (Resources/Ground/Billboards) behind the barriers instead of the small kit signs.
+        internal bool LargeBillboards { get; private set; }
         // An offroad course's features, terrain and dressing.
         internal OffroadPlan Plan { get; private set; }
         // Names the course in saved records.
@@ -99,6 +104,7 @@ namespace BurnWindow
         internal static int Valid(int index) => index >= 0 && index < Layouts.Length ? index : DefaultIndex;
         internal static GroundLayout Get(int index) => Layouts[Valid(index)];
 
+        // Records keep their id when the gates move: ghost splits are worked out from the replay at the current gates.
         internal string RecordId(bool motorcycle, int laps) => $"{Key}-{(motorcycle ? "mr12" : "stock")}-{laps}lap-v1";
 
         // An offroad course built from its plan: the route through the plan points, timing at the plan's zone gates.
@@ -155,6 +161,8 @@ namespace BurnWindow
                 Index = GroundCourse.RingwardDomeIndex,
                 Key = "ringward-dome",
                 Name = "Ringward Dome",
+                // One split, halfway down the back straight opposite start/finish.
+                SplitPoints = new Vector2[] { new(-2f * radius, straight * .5f) },
                 Description = "The oval under a pressure dome, floodlit beneath Saturn.",
                 Dome = true,
                 Closed = true,
@@ -182,6 +190,10 @@ namespace BurnWindow
             return new GroundLayout
             {
                 Index = GroundCourse.KrakenIndex,
+                // Zones: the main straight and the north hairpin complex; the technical esses to the far east bend;
+                // the back run and the inner hairpin; the southern sweepers home.
+                SplitPoints = new Vector2[] { new(182, 512), new(555, 180), new(290, 5) },
+                LargeBillboards = true,
                 Key = "kraken-grand-prix",
                 Name = "Kraken Grand Prix",
                 Description = "Long straight, tight hairpins and a technical middle section, under a pressure dome.",
@@ -246,11 +258,33 @@ namespace BurnWindow
                 Points = points,
                 Bank = new float[points.Length],
                 Middle = middle,
-                Markers = zones,
+                // Each zone ends at a split arch (plans/split-gates.md); zones lists the stations where they start.
+                SplitPoints = Along(plan, zones),
+                LargeBillboards = true,
                 Samples = 16
             };
             venue(layout);
             return layout;
+        }
+
+        // The plan points at the given distances along a closed plan line, after the first (start/finish).
+        private static Vector2[] Along(Vector2[] plan, float[] stations)
+        {
+            var result = new Vector2[stations.Length - 1];
+            float walked = 0f;
+            int k = 1;
+            for (int i = 0; i < plan.Length && k < stations.Length; i++)
+            {
+                Vector2 a = plan[i], b = plan[(i + 1) % plan.Length];
+                float step = Vector2.Distance(a, b);
+                while (k < stations.Length && stations[k] <= walked + step)
+                {
+                    result[k - 1] = Vector2.Lerp(a, b, (stations[k] - walked) / Mathf.Max(.01f, step));
+                    k++;
+                }
+                walked += step;
+            }
+            return result;
         }
 
         private static GroundLayout LigeiaStrand() => Traced(GroundCourse.LigeiaStrandIndex, "Ligeia Strand", "ligeia-strand",
@@ -448,7 +482,7 @@ namespace BurnWindow
 
         private static GroundLayout SotraBore() => Traced(GroundCourse.SotraBoreIndex, "Sotra Bore", "sotra-bore",
             "Fast sweepers bored through the ice beneath Sotra, out of a cavern pit straight.",
-            new Vector3(299f, 0f, 278f), new[] { 27f, 960f, 1688f, 2358f, 3156f }, layout => { layout.Dome = true; layout.Tunnel = true; }, new Vector2[]
+            new Vector3(299f, 0f, 278f), new[] { 27f, 960f, 1688f, 2358f, 3156f }, layout => { layout.Dome = true; layout.Tunnel = true; layout.LargeBillboards = false; }, new Vector2[]
             {
                 new(0.0f, 0.0f), new(4.5f, 8.9f), new(8.8f, 18.0f), new(13.0f, 27.1f), new(17.1f, 36.2f), new(21.3f, 45.3f), new(25.4f, 54.4f), new(29.6f, 63.5f), new(33.8f, 72.6f), new(38.1f, 81.6f),
                 new(42.4f, 90.6f), new(46.9f, 99.6f), new(51.4f, 108.5f), new(56.0f, 117.4f), new(60.6f, 126.3f), new(65.3f, 135.2f), new(70.0f, 144.0f), new(74.7f, 152.8f), new(79.4f, 161.7f), new(84.1f, 170.5f),
@@ -498,7 +532,7 @@ namespace BurnWindow
 
         private static GroundLayout MenrvaDeep() => Traced(GroundCourse.MenrvaDeepIndex, "Menrva Deep", "menrva-deep",
             "A long tunnel straight, a twisting ice-cave middle sector and a stadium hairpin back into the cavern.",
-            new Vector3(-88f, 0f, -378f), new[] { 27f, 1110f, 1948f, 2886f }, layout => { layout.Dome = true; layout.Tunnel = true; }, new Vector2[]
+            new Vector3(-88f, 0f, -378f), new[] { 27f, 1110f, 1948f, 2886f }, layout => { layout.Dome = true; layout.Tunnel = true; layout.LargeBillboards = false; }, new Vector2[]
             {
                 new(0.0f, 0.0f), new(3.8f, -9.2f), new(7.6f, -18.5f), new(11.4f, -27.8f), new(15.2f, -37.0f), new(18.9f, -46.3f), new(22.7f, -55.6f), new(26.5f, -64.8f), new(30.2f, -74.1f), new(34.0f, -83.4f),
                 new(37.7f, -92.7f), new(41.5f, -101.9f), new(45.3f, -111.2f), new(49.0f, -120.5f), new(52.8f, -129.7f), new(56.6f, -139.0f), new(60.4f, -148.2f), new(64.1f, -157.5f), new(67.9f, -166.8f), new(71.8f, -176.0f),

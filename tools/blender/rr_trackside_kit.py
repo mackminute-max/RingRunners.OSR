@@ -541,6 +541,109 @@ def pylon(asset):
     asset.col_box("Foundation",(0,0,1.13),(7.85,6.27,2.26))
 
 
+def billboard(asset, width, height):
+    mid = 3.2 + height/2
+    top = 3.2 + height
+    span = width - .4
+    frame = (width+.30,.30,height+.30)
+    parts = [asset.box("Billboard_Surround",(0,0,mid),frame,"ivory",.095),
+             asset.box("Rear_Backer",(0,-.19,mid),(width,.10,height),cut=.045),
+             asset.box("Catwalk",(0,-.76,3.04),(span,.86,.10),"mesh",.055)]
+    for side in (-1,1):
+        x = side*width*.30
+        parts.append(asset.box("Footing",(x,-.35,.12),(1.10,1.26,.24),"ivory",.10))
+        parts.append(asset.box("Post_Plate",(x,-.35,.29),(.91,1.06,.10),cut=.07))
+        parts.extend(asset.bolt_pattern((x,-.35,.35),
+                     [(dx,dy,0) for dx in (-.36,.36) for dy in (-.43,.43)],.044,.06))
+        parts.append(asset.taper("Post",[(x,-.35,.34,.58,.72),
+                                         (x,-.35,3.12,.32,.42)],cut=.045))
+        parts.append(asset.box("Post_Band",(x,-.35,.62),(.58,.72,.15),"orange",.05))
+        for dx in (-1,1):
+            parts.append(asset.beam("Knee_Brace",(x,-.33,1.94),(x+dx*1.2,-.33,3.05),(.15,.16)))
+        for inset in (.32,.52):
+            parts.append(diagonal_mark(asset,"Corner_Accent",side*(width/2-inset),
+                                       .152,3.125,.105,.12,side*.086))
+        asset.col_box("Leg_"+("L" if side<0 else "R"),(x,-.35,1.525),(.60,.74,3.05))
+    for z in (3.28,mid,top-.08):
+        parts.append(asset.box("Rear_Rail",(0,-.29,z),(span,.10,.13)))
+    for z,key in ((3.59,"charcoal"),(4.09,"orange")):
+        parts.append(asset.box("Handrail",(0,-1.15,z),(span,.052,.052),key))
+    for i in range(-3,4):
+        x = i*(span-.2)/6
+        parts.append(asset.box("Rear_Stiffener",(x,-.38,mid),(.105,.12,height)))
+        parts.append(asset.box("Rail_Post",(x,-1.15,3.58),(.055,.055,1.04)))
+        parts.append(asset.beam("Walk_Brace",(x,-1.10,3.08),(x,-.39,3.62),(.065,.065)))
+        if i % 2:
+            parts.append(asset.beam("Lamp_Riser",(x,-.38,top-.13),(x,-.38,top+.45),(.08,.08)))
+            parts.append(asset.beam("Lamp_Arm",(x,-.38,top+.41),(x,.89,top+.41),(.08,.08)))
+            for name,y,z,size,key in (
+                    ("Lamp_Hood",.86,.32,(.78,.32,.13),"charcoal"),
+                    ("Lamp_Lens",.825,.25,(.68,.25,.035),"amber")):
+                head = asset.box(name,(x,y,top+z),size,key,.035)
+                head.rotation_euler.x = -.46
+                parts.append(head)
+    plate("Board_Face",asset.root,(0,.152,mid),(width,height),asset.materials["blank"])
+    asset.col_box("Board",(0,-.14,mid),(frame[0],.58,frame[2]))
+    join(asset.root.name+"_LOD0",parts)
+
+
+def road_patch(asset, outline):
+    # Inset the upper perimeter for a shallow bevel along the saw cut.
+    rings = [[(x*scale,y*scale,z) for x,y in outline]
+             for z,scale in ((0,1),(.004,1),(.006,.997))]
+    loft(asset.root.name+"_LOD0",rings,asset.materials["patch"],asset.root)
+
+
+def road_sealant(asset):
+    paths = [
+        [(0,0),(.06,.42),(-.03,.67),(.02,.86),(-.11,1.24),(-.08,1.56),
+         (.07,1.96),(.04,2.19),(.17,2.50),(.09,2.78),(.12,3.04),(-.06,3.46),
+         (-.03,3.75),(-.14,4.08),(-.09,4.36),(.04,4.66),(.01,4.92),
+         (.13,5.34),(.08,5.57),(.14,6)],
+        [(-.08,1.56),(-.33,1.72),(-.51,1.73),(-.82,2.02)],
+        [(-.09,4.36),(.19,4.19),(.34,4.22),(.54,4.12),(.71,4.14)],
+    ]
+    parts = []
+    for index,path in enumerate(paths):
+        # Sink the branch tops slightly to avoid coincident faces at forks.
+        h = .0028 if index else .003
+        rings = []
+        for i,(x,y) in enumerate(path):
+            a,b = path[max(0,i-1)],path[min(len(path)-1,i+1)]
+            normal = Vector((b[1]-a[1],a[0]-b[0])).normalized()
+            if not index and i in (0,len(path)-1):
+                normal = Vector((1,0))
+            dx,dy = normal*(.025+.003*sin(i*2))
+            rings.append([(x-dx,y-dy,0),(x+dx,y+dy,0),
+                          (x+dx,y+dy,h),(x-dx,y-dy,h)])
+        parts.append(loft("Tar",rings,asset.materials["sealant"],asset.root))
+    join(asset.root.name+"_LOD0",parts)
+
+
+def road_seam(asset):
+    parts = [asset.box("Joint",(0,side*.025,.0015),(1,.030,.003),"sealant")
+             for side in (-1,1)]
+    parts.append(asset.box("Joint_Fill",(0,0,.0015),(1,.020,.003),"sealant_fill"))
+    join(asset.root.name+"_LOD0",parts)
+
+
+def drain_grate(asset):
+    parts = [asset.box("Drain_Shadow",(0,0,.001),(.52,.52,.002),"charcoal")]
+    for side in (-1,1):
+        parts.append(asset.box("Concrete_Frame",(side*.28,0,.01),(.04,.60,.02),"ivory",.007))
+        parts.append(asset.box("Concrete_Frame",(0,side*.28,.01),(.52,.04,.02),"ivory",.005))
+        parts.append(asset.box("Cast_Rim",(side*.24,0,.010),(.04,.52,.016),cut=.005))
+        parts.append(asset.box("Cast_Rim",(0,side*.24,.011),(.44,.04,.018),cut=.004))
+        parts.extend(asset.bolt_pattern((side*.24,0,.018),[(0,y,0) for y in (-.24,.24)],.011,.004))
+    for i in range(-5,6):
+        parts.append(asset.box("Grate_Bar",(i*.04,0,.011),(.022,.44,.018),"mesh",.003))
+    parts.append(asset.box("Cross_Tie",(0,0,.010),(.44,.022,.014),"mesh"))
+    join(asset.root.name+"_LOD0",parts)
+
+
+ROAD_ASSETS = {"Road_Patch_A","Road_Patch_B","Road_Sealant","Road_Seam","Drain_Grate"}
+
+
 BUILDERS = {
     "Barrier_Straight": lambda a: barrier(a,False),
     "Barrier_Curve30": lambda a: barrier(a,True),
@@ -555,6 +658,17 @@ BUILDERS = {
     "Grandstand": grandstand,
     "Grandstand_Roof": grandstand_roof,
     "DomePylon": pylon,
+    "Billboard_Large": lambda a: billboard(a,12,3.9),
+    "Billboard_Wide": lambda a: billboard(a,10,5),
+    "Road_Patch_A": lambda a: road_patch(a,[
+        (-1.10,-.48),(-.92,-.70),(.84,-.66),(1.10,-.39),(1.05,.57),
+        (.89,.70),(-.77,.65),(-1.06,.42)]),
+    "Road_Patch_B": lambda a: road_patch(a,[
+        (-2,-.98),(-1.66,-1.22),(1.54,-1.30),(1.96,-1.12),(2,.76),
+        (1.61,1.22),(.38,1.30),(-1.78,1.24),(-1.95,1.05)]),
+    "Road_Sealant": road_sealant,
+    "Road_Seam": road_seam,
+    "Drain_Grate": drain_grate,
 }
 def visibility(root, visible):
     for obj in root.children_recursive:
@@ -599,6 +713,14 @@ def check_snap(assembled, straight, profile, curved):
 
 def check_assets(assembled):
     bpy.context.view_layer.update()
+    for name in ("Billboard_Large","Billboard_Wide"):
+        if name in assembled and not any(obj.name.split(".")[0] == "Board_Face"
+                                         for obj in render_meshes(assembled[name])):
+            raise AssertionError(f"{name} missing Board_Face")
+    for name in ROAD_ASSETS.intersection(assembled):
+        for obj in render_meshes(assembled[name]):
+            if any((obj.matrix_world @ v.co).z > .02+1e-7 for v in obj.data.vertices):
+                raise AssertionError(f"{name} exceeds 20 mm above the road")
     if "Barrier_Straight" in assembled:
         body, = render_meshes(assembled["Barrier_Straight"])
         body.data.calc_loop_triangles()
@@ -646,6 +768,8 @@ def asset_previews(assembled, output, camera):
             front, side, hero = (0,1,0), (1,0,0), (1,1.78,.67)
         if name.startswith("Kerb"):
             hero = (1.04,-.87,1.10)
+        if name in ROAD_ASSETS:
+            hero = (.42,-.72,1.65)
         if name == "Grandstand_Roof":
             hero = (1,-1.42,.34)
         stem = PREFIX+name
@@ -691,6 +815,13 @@ def lineup(assembled, output, camera):
         "Kerb_Straight": ((-17,-10.72,0),-pi/2),
         "Kerb_Curve30": ((-13.98,-10.72,0),-pi/2),
         "CatchFence": ((-17,-10,1.1),-pi/2),
+        "Billboard_Large": ((-16,13,0),pi),
+        "Billboard_Wide": ((13,13,0),pi),
+        "Road_Patch_A": ((-5,-13,0),0),
+        "Road_Patch_B": ((6,-13,0),0),
+        "Road_Sealant": ((-3,-14,0),-pi/2),
+        "Road_Seam": ((1,-12,0),0),
+        "Drain_Grate": ((3,-12,0),0),
     }
     for name, root in assembled.items():
         root.location, root.rotation_euler.z = placements[name]
@@ -810,6 +941,10 @@ def main():
         scene = bpy.context.scene
         scene.unit_settings.system = "METRIC"
         mats = palette()
+        if ROAD_ASSETS.intersection(selected):
+            mats["patch"] = material("MAT_RR_Road_Patch","1E2022",.80,.0)
+            mats["sealant"] = material("MAT_RR_Road_Sealant","111214",.35,.0)
+            mats["sealant_fill"] = material("MAT_RR_Road_Sealant_Fill","0B0C0D",.35,.0)
         assembled = {}
         for name in selected:
             print(f"Building {PREFIX}{name}", flush=True)

@@ -88,7 +88,7 @@ namespace BurnWindow
             lapRoot = new GameObject("Circuit test");
             lapRoot.transform.SetParent(root, false);
             course = new GroundCourse(lapRoot.transform, circuits[circuit]);
-            timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
             // The car runs the player's default (arcade) handling with stock tuning, as GroundClassVerification's hot laps do.
             (IGroundVehicle created, Transform _, Transform[] _) = GroundTimeTrial.CreateVehicle(lapRoot.transform, course, riding, Contact,
                 profile: riding ? null : GroundHandlingProfile.CreatePreset(GroundHandlingProfile.DefaultPreset, GroundHandlingProfile.Club()),

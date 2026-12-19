@@ -106,7 +106,7 @@ namespace BurnWindow
                 if (TrialVerification.DunehammerDrive && course.Closed)
                     laps = course.Length < 2000f ? 4 : course.Length > 3500f ? 2 : 3;
             }
-            timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             // Verification runs can put a given car on the grid: -ground-car vanden-v990x.
@@ -321,6 +321,7 @@ namespace BurnWindow
                     along = along > (span + course.Length) * .5f ? 0f : span;
                 return Mathf.Repeat(from + along, course.Length);
             }
+            next = Mathf.Min(next, gates - 1);
             float previous = next == 0 ? 0f : course.GateStations[next - 1] + 1f;
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
@@ -631,9 +632,9 @@ namespace BurnWindow
                 float surface = course.IsOffroad ? 1f - (1f - course.CentreGrip(station + ahead)) * (1f - looseGrip) : 1f;
                 float curveSpeedSquared = cornering * surface * 14f / Mathf.Max(.005f, change);
                 // A bike can't hold its full lean grip through a tight hairpin (it has to stand up to drive out),
-                // so below 60 m radius it plans with less, down to about two thirds at 18 m.
+                // so below 50 m radius it plans with less, down to 70% at 18 m.
                 if (riding)
-                    curveSpeedSquared *= Mathf.Lerp(.66f, 1f, Mathf.InverseLerp(18f, 60f, 14f / Mathf.Max(.005f, change)));
+                    curveSpeedSquared *= Mathf.Lerp(.7f, 1f, Mathf.InverseLerp(18f, 50f, 14f / Mathf.Max(.005f, change)));
                 float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * surface * ahead);
                 targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
                 float advised = course.AdvisedSpeed(station + ahead);

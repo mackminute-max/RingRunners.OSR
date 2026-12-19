@@ -76,8 +76,7 @@ namespace BurnWindow
                     Run(kit, venue, "Kerb_Straight", s, side, RoadHalf + .33f, -.055f, true);
             }
 
-            Frame line = Sample(GateStations[0]);
-            kit.Place(venue, "Gate_Standard", line.Center, line.Rotation, solid: true);
+            // The start/finish arch is one of the split gates (SplitGates.cs); impact stacks guard its legs.
             foreach (int side in new[] { -1, 1 })
             {
                 Frame before = Sample(GateStations[0] - 2.2f);
@@ -86,7 +85,7 @@ namespace BurnWindow
 
             // Start straight: grandstands outside, pit garages in the infield; more stands along the longest other straight.
             int outside = -infield;
-            var taken = new List<(Vector3 Point, float Radius)>();
+            var taken = new List<(Vector3 Point, float Radius)>(gateClearance);
             float startEnd = StraightEnd(GateStations[0]);
             float standsTo = Mathf.Min(430f, startEnd - 40f);
             Stands(kit, venue, 70f, standsTo, outside, taken);
@@ -119,22 +118,26 @@ namespace BurnWindow
             }
 
             // Billboards behind the barriers, light towers around the circuit, wherever no other road is near.
-            // The billboards are glowing screens showing the sponsor banners.
+            // The small kit signs are glowing screens showing the sponsor banners; circuits with large billboards
+            // (Kraken Grand Prix) put the big printed boards there instead (PlaceBillboards).
             banners = Resources.LoadAll<Texture2D>("Ground/Banners");
             System.Array.Sort(banners, (a, b) => string.CompareOrdinal(a.name, b.name));
-            for (float s = 40f; s < Length - 20f; s += 115f)
-            {
-                Frame frame = Sample(s);
-                int side = (int)Mathf.Repeat(s / 115f, 2f) * 2 - 1;
-                Vector3 at = Ground(frame.At(side * (Shoulder + 1.6f)));
-                if (!Clear(at, Shoulder + 1f, taken) || (Layout.Tunnel && !InCavern(s)))
-                    continue;
-                GameObject sign = kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
-                Transform face = sign != null ? TracksideKit.Find(sign, "Sign_Face") : null;
-                if (face != null && banners.Length > 0)
-                    face.GetComponent<Renderer>().sharedMaterial = BannerScreen(banners[bannerIndex++ % banners.Length]);
-                taken.Add((at, 3f));
-            }
+            if (Layout.LargeBillboards)
+                PlaceBillboards(kit, venue, taken);
+            else
+                for (float s = 40f; s < Length - 20f; s += 115f)
+                {
+                    Frame frame = Sample(s);
+                    int side = (int)Mathf.Repeat(s / 115f, 2f) * 2 - 1;
+                    Vector3 at = Ground(frame.At(side * (Shoulder + 1.6f)));
+                    if (!Clear(at, Shoulder + 1f, taken) || (Layout.Tunnel && !InCavern(s)))
+                        continue;
+                    GameObject sign = kit.Place(venue, "Signage", at, Quaternion.LookRotation(-side * Flat(frame.Right), Vector3.up));
+                    Transform face = sign != null ? TracksideKit.Find(sign, "Sign_Face") : null;
+                    if (face != null && banners.Length > 0)
+                        face.GetComponent<Renderer>().sharedMaterial = BannerScreen(banners[bannerIndex++ % banners.Length]);
+                    taken.Add((at, 3f));
+                }
             // Enclosed venues are lit from the roof or the tunnel crown instead of by light towers.
             for (float s = 20f; s < Length && !Layout.Enclosed; s += 68f)
             {
@@ -154,6 +157,8 @@ namespace BurnWindow
                 }
             }
 
+            // Saw-cut patches, sealed cracks and drains from the kit, laid on the road's heightmap.
+            surface?.LayPieces(venue, kit);
             if (Night || Layout.Tunnel)
                 LightTheRoad(venue);
             if (Layout.Hall)
@@ -380,7 +385,8 @@ namespace BurnWindow
         private GameObject Run(TracksideKit kit, Transform parent, string name, float s, int side, float offset, float lift, bool banked)
         {
             Frame a = Sample(s), b = Sample(s + BarrierPitch);
-            Vector3 from = a.At(side * offset), to = b.At(side * offset);
+            Vector3 from = a.At(side * offset) + a.Up * Lift(s, side * offset),
+                to = b.At(side * offset) + b.Up * Lift(s + BarrierPitch, side * offset);
             Vector3 up = banked ? Vector3.Slerp(a.Up, b.Up, .5f) : Vector3.up;
             // The outside runs backwards so that its +X still faces the road.
             if (side == 1)
@@ -426,6 +432,8 @@ namespace BurnWindow
                 ["MAT_RR_Kerb_Burgundy"] = Plain(new Color(.55f, .125f, .17f), .3f, 0f),
                 ["MAT_RR_Display_Blank"] = display,
                 ["MAT_RR_Glass"] = Plain(new Color(.09f, .11f, .13f), .9f, .2f),
+                ["MAT_RR_Road_Patch"] = Textured("VesperAsphalt", new Color(.072f, .074f, .08f), 5f),
+                ["MAT_RR_Road_Sealant"] = Plain(new Color(.03f, .031f, .034f), .62f, 0f),
             };
         }
 
@@ -838,6 +846,23 @@ namespace BurnWindow
                     : ("high", 250f, 150f * Course.Infield, 55f, -75f * Course.Infield, -22f),
                 ("far", Course.Length * .8f, 0f, 3.5f, 0f, 3f),
             };
+            // Each split arch from the approach, and the first large billboards from the road.
+            var extra = new System.Collections.Generic.List<(string, float, float, float, float, float)>(views);
+            for (int i = 1; i < Course.GateStations.Length; i++)
+                extra.Add(($"split-{i}", Course.GateStations[i] - 45f, -2f, 2f, 0f, 3f));
+            for (int i = 0; i < Course.BillboardStations.Count && i < 3; i++)
+                extra.Add(($"billboard-{i + 1}", Course.BillboardStations[i] - 45f, 0f, 2f, 0f, 1f));
+            if (Course.Surface != null)
+            {
+                // The road from above where it is worked hardest: the heaviest braking zone, and the turn-in after it.
+                float hardest = 0f, best = -1f;
+                for (float s = 0f; s < Course.Length; s += 5f)
+                    if (Course.Surface.BrakeAt(s) > best) { best = Course.Surface.BrakeAt(s); hardest = s; }
+                extra.Add(("surface-brake", hardest, 0f, 7f, 0f, -50f));
+                extra.Add(("surface-corner", hardest + 70f, 0f, 9f, 0f, -45f));
+                extra.Add(("surface-low", hardest - 30f, 3f, 1.1f, 0f, -4f));
+            }
+            views = extra.ToArray();
             var target = new RenderTexture(1600, 900, 24);
             var host = new GameObject("Review camera", typeof(Camera));
             Camera camera = host.GetComponent<Camera>();
