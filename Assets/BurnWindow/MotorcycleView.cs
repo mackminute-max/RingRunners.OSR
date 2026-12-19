@@ -78,10 +78,18 @@ namespace BurnWindow
             Transform hips = null;
             if (rider != null)
             {
-                Bounds seated = LocalBounds(shell, rider.GetComponentInChildren<Renderer>());
+                // The rider model's origin is its hip pivot; it may be one mesh or several parts.
+                Bounds seated = default;
+                bool any = false;
+                foreach (Renderer part in rider.GetComponentsInChildren<Renderer>())
+                {
+                    Bounds local = LocalBounds(shell, part);
+                    if (any) seated.Encapsulate(local); else seated = local;
+                    any = true;
+                }
                 hips = new GameObject("Rider hips").transform;
                 hips.SetParent(shell, false);
-                hips.localPosition = new Vector3(0f, seated.min.y + .1f, seated.center.z);
+                hips.localPosition = shell.InverseTransformPoint(rider.position);
                 rider.SetParent(hips, true);
                 // Eye point for the cockpit camera.
                 GroundCarView.Add(parent.gameObject, new Vector3(0f, seated.max.y - .12f, seated.center.z + .2f), 3f);
