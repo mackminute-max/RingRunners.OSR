@@ -4,69 +4,56 @@ using UnityEngine;
 
 namespace BurnWindow
 {
-    // Builds Dunehammer's ground (plans/offroad-course.md, section 3): a 1.5 km Unity Terrain tile shaped from layered,
-    // domain-warped noise (long east-west dunes, a basin, hills and a rim of high ground), softened by thermal
+    // Builds an offroad course's ground from its OffroadPlan: a Unity Terrain tile shaped from layered, domain-warped
+    // noise (dunes, hills, knolls, a basin and a rim of high ground that closes the horizon), softened by thermal
     // erosion, with the course carved into it so the road rolls with the land, banks into berms and carries the
-    // crest, ford, ice pan, canyon, gully jump and whoops. Four painted layers (dirt, gravel, ice, slush) are both the
-    // look and the per-wheel surface map. Generated at load from fixed seeds, so every run builds the same course.
-    internal sealed class DunehammerTerrain
+    // plan's crests, ford, ice pans, canyon and gully walls, jumps and whoops. Four painted layers (dirt, gravel, ice,
+    // slush) are both the look and the per-wheel surface map. Generated at load from fixed seeds, so every run builds
+    // the same course. Circuits wrap round the lap; point-to-point routes end in a rounded pad at each end.
+    internal sealed class OffroadGround
     {
-        internal const float TileSize = 1536f;
-        internal const int Resolution = 2049;
-        internal const int SplatResolution = 1024;
-        internal const float Bottom = -30f;
-        internal const float HeightRange = 190f;
-        private const float Cell = TileSize / (Resolution - 1);
-        private const float Half = TileSize * .5f;
         private const float Corridor = 70f;
-
-        // Course stations of the authored features.
-        internal const float CrestStation = 598f;
-        internal const float FordStation = 1172f;
-        internal const float IcePanStart = 1215f, IcePanEnd = 1465f;
-        internal const float CanyonStart = 1528f, CanyonEnd = 1735f;
-        internal const float HairpinStart = 1860f, HairpinEnd = 1960f;
-        internal const float GullyStart = 1985f, GullyEnd = 2175f;
-        internal const float GullyLip = 2040f, GullyRampLength = 10f, GullyRampRise = 2.679f;
-        internal const float WhoopsStart = 2205f, WhoopsEnd = 2425f, WhoopsPitch = 8.5f, WhoopsHeight = .36f;
-        internal const float KickerLip = 2718f, KickerRampLength = 6f, KickerRampRise = 1.058f;
-        internal const float SwitchbacksStart = 700f, SwitchbacksEnd = 1075f;
-        internal const float GullyDesignSpeed = 29f;
-        internal const float PaddockStart = 40f, PaddockEnd = 235f, PaddockDepth = 52f;
         // The jumps are shaped for Earth gravity, the Ground default.
         private const float Gravity = 9.81f;
-        private const float GullyAngle = 15f * Mathf.Deg2Rad;
 
-        // Road height (m) through the lap, by station; the course rolls between these.
-        private static readonly Vector2[] Elevation =
-        {
-            new(0, 20), new(250, 20.5f), new(470, 22), new(560, 31), new(598, 34.5f), new(615, 33.2f), new(640, 29.5f),
-            new(700, 24), new(760, 22), new(900, 15), new(1050, 7), new(1140, 5), new(1200, 4.6f), new(1460, 5),
-            new(1540, 7), new(1720, 14), new(1800, 16), new(1960, 30), new(2030, 30.5f), new(2150, 25.5f),
-            new(2300, 24), new(2420, 23), new(2600, 21), new(2700, 20.5f)
-        };
-
+        private readonly OffroadPlan plan;
+        private readonly bool closed;
         private readonly Vector3[] centers;
         private readonly Vector3[] rights;
         private readonly float[] stations;
         private readonly float[] tilts;
         private readonly float length, roadHalf;
+        private readonly float[] tableEnds;
+
+        internal float TileSize => plan.TileSize;
+        internal int Resolution => plan.Resolution;
+        internal int SplatResolution => plan.SplatResolution;
+        internal float Bottom => plan.Bottom;
+        internal float HeightRange => plan.HeightRange;
+        private float Cell => plan.TileSize / (plan.Resolution - 1);
+        private float Half => plan.TileSize * .5f;
 
         internal float[] Heights { get; }              // Resolution x Resolution, absolute metres
         internal float[] Splat { get; }                // SplatResolution^2 x 4 weights
         internal float[] RoadHeights { get; }          // the road centre height at each course sample
         internal float[] Tilts => tilts;
         internal Vector3 Origin => new(-Half, Bottom, -Half);
+        internal OffroadPlan Plan => plan;
 
         // Per heightmap cell: nearest station and signed offset across the road, or NaN outside the corridor.
         private readonly float[] cellStation, cellOffset;
 
-        internal DunehammerTerrain(Vector3[] centers, Vector3[] forwards, float[] stations, float roadHalf)
+        internal OffroadGround(OffroadPlan plan, bool closed, Vector3[] centers, Vector3[] forwards, float[] stations, float roadHalf)
         {
+            this.plan = plan;
+            this.closed = closed;
             this.centers = centers;
             this.stations = stations;
             this.roadHalf = roadHalf;
             length = stations[^1];
+            tableEnds = new float[plan.Jumps.Length];
+            for (int j = 0; j < plan.Jumps.Length; j++)
+                tableEnds[j] = FlightBack(plan.Jumps[j]) - 6f;
             rights = new Vector3[centers.Length];
             for (int i = 0; i < centers.Length; i++)
                 rights[i] = Vector3.Cross(Vector3.up, Vector3.ProjectOnPlane(forwards[i], Vector3.up).normalized);
@@ -78,9 +65,10 @@ namespace BurnWindow
                 RoadHeights[i] = Road(stations[i], centers[i]);
             }
 
-            Heights = new float[Resolution * Resolution];
-            cellStation = new float[Resolution * Resolution];
-            cellOffset = new float[Resolution * Resolution];
+            int cells = Resolution * Resolution;
+            Heights = new float[cells];
+            cellStation = new float[cells];
+            cellOffset = new float[cells];
             Splat = new float[SplatResolution * SplatResolution * 4];
             BuildCorridor();
             BuildLand();
@@ -94,22 +82,35 @@ namespace BurnWindow
         private static float Smooth(float t) => t <= 0f ? 0f : t >= 1f ? 1f : t * t * (3f - 2f * t);
         private static float Window(float s, float a, float b, float fade) =>
             Smooth((s - a) / fade) * Smooth((b - s) / fade);
+        private static float Window(float s, OffroadPlan.Span span) => Window(s, span.Start, span.End, span.Fade);
 
-        // Distance along the lap from a to b, forwards, on the closed loop.
-        private float Ahead(float from, float to) => Mathf.Repeat(to - from, length);
+        // A station on the route: round the lap on a circuit, held to the ends on a point-to-point.
+        private float Wrap(float s) => closed ? Mathf.Repeat(s, length) : Mathf.Clamp(s, 0f, length);
 
         private float BaseElevation(float s)
         {
-            s = Mathf.Repeat(s, length);
-            int n = Elevation.Length;
-            // The profile wraps round the lap: two keys from each end are repeated past the other.
+            s = Wrap(s);
+            Vector2[] elevation = plan.Elevation;
+            int n = elevation.Length;
+            // A circuit's profile wraps round the lap: two keys from each end are repeated past the other.
+            // A point-to-point route is held level past its ends.
             var keys = new Vector2[n + 4];
-            keys[0] = Elevation[n - 2] - new Vector2(length, 0f);
-            keys[1] = Elevation[n - 1] - new Vector2(length, 0f);
+            if (closed)
+            {
+                keys[0] = elevation[n - 2] - new Vector2(length, 0f);
+                keys[1] = elevation[n - 1] - new Vector2(length, 0f);
+                keys[n + 2] = elevation[0] + new Vector2(length, 0f);
+                keys[n + 3] = elevation[1] + new Vector2(length, 0f);
+            }
+            else
+            {
+                keys[0] = elevation[0] - new Vector2(400f, 0f);
+                keys[1] = elevation[0] - new Vector2(200f, 0f);
+                keys[n + 2] = elevation[n - 1] + new Vector2(200f, 0f);
+                keys[n + 3] = elevation[n - 1] + new Vector2(400f, 0f);
+            }
             for (int k = 0; k < n; k++)
-                keys[k + 2] = Elevation[k];
-            keys[n + 2] = Elevation[0] + new Vector2(length, 0f);
-            keys[n + 3] = Elevation[1] + new Vector2(length, 0f);
+                keys[k + 2] = elevation[k];
             int i = 1;
             while (i < keys.Length - 3 && keys[i + 1].x <= s)
                 i++;
@@ -125,64 +126,86 @@ namespace BurnWindow
             return (2f * t3 - 3f * t2 + 1f) * p1.y + (t3 - 2f * t2 + t) * m1 + (-2f * t3 + 3f * t2) * p2.y + (t3 - t2) * m2;
         }
 
-        // Where the course should keep its own shape (no added roll): jumps, the ford, the ice pan, the start.
+        // Where the course should keep its own shape (no added roll): jumps, the ford, ice pans, crests, whoops,
+        // level crossings and the plan's own calm stretches.
         private float Calm(float s)
         {
-            float calm = Mathf.Max(Window(s, 0f, 240f, 20f), Window(s, 2700f, length + 1f, 20f));
-            calm = Mathf.Max(calm, Window(s, 560f, 660f, 25f));
-            calm = Mathf.Max(calm, Window(s, FordStation - 40f, FordStation + 40f, 15f));
-            calm = Mathf.Max(calm, Window(s, IcePanStart, IcePanEnd, 25f));
-            calm = Mathf.Max(calm, Window(s, GullyLip - 70f, GullyLip + 100f, 20f));
-            calm = Mathf.Max(calm, Window(s, WhoopsStart, WhoopsEnd, 15f));
-            calm = Mathf.Max(calm, Window(s, KickerLip - 60f, KickerLip + 60f, 15f));
+            float calm = 0f;
+            foreach (OffroadPlan.Span span in plan.Calm)
+                calm = Mathf.Max(calm, Window(s, span));
+            foreach (float crest in plan.Crests)
+                calm = Mathf.Max(calm, Window(s, crest - 38f, crest + 62f, 25f));
+            if (HasFord)
+                calm = Mathf.Max(calm, Window(s, plan.Ford - 40f, plan.Ford + 40f, 15f));
+            foreach (OffroadPlan.Span pan in plan.IcePans)
+                calm = Mathf.Max(calm, Window(s, pan.Start, pan.End, 25f));
+            foreach (OffroadPlan.Jump jump in plan.Jumps)
+                calm = Mathf.Max(calm, jump.Table ? Window(s, jump.Lip - 70f, jump.Lip + 100f, 20f) :
+                    Window(s, jump.Lip - 60f, jump.Lip + 60f, 15f));
+            foreach (OffroadPlan.Span whoops in plan.Whoops)
+                calm = Mathf.Max(calm, Window(s, whoops.Start, whoops.End, 15f));
+            calm = Mathf.Max(calm, Flat(s));
             return calm;
         }
+
+        private float Flat(float s)
+        {
+            float flat = 0f;
+            foreach (OffroadPlan.Span span in plan.Flat)
+                flat = Mathf.Max(flat, Window(s, span));
+            return flat;
+        }
+
+        internal bool HasFord => !float.IsNaN(plan.Ford);
 
         // The road centre height at a station: the authored profile, some of the land's own roll, and the features.
         internal float Road(float s, Vector3 at)
         {
-            s = Mathf.Repeat(s, length);
+            s = Wrap(s);
             float h = BaseElevation(s);
             // Keep about 40% of the dunes' roll, so the course rises and falls with the land.
             h += (1f - Calm(s)) * 1.3f * Noise.Fbm(s / 70f, 3.7f, 3);
 
             // Dune whoops: rollers about 8.5 m apart.
-            float whoops = Window(s, WhoopsStart, WhoopsEnd, 18f);
-            if (whoops > 0f)
-                h += whoops * WhoopsHeight * (.5f - .5f * Mathf.Cos(2f * Mathf.PI * (s - WhoopsStart) / WhoopsPitch));
+            foreach (OffroadPlan.Span span in plan.Whoops)
+            {
+                float whoops = Window(s, span);
+                if (whoops > 0f)
+                    h += whoops * plan.WhoopsHeight * (.5f - .5f * Mathf.Cos(2f * Mathf.PI * (s - span.Start) / plan.WhoopsPitch));
+            }
             // Methane ford: the road dips through the stream bed.
-            h -= .8f * Window(s, FordStation - 14f, FordStation + 14f, 9f);
-            h += Gully(s - GullyLip);
+            if (HasFord)
+                h -= .8f * Window(s, plan.Ford - 14f, plan.Ford + 14f, 9f);
+            for (int j = 0; j < plan.Jumps.Length; j++)
+                if (plan.Jumps[j].Table)
+                    h += Table(plan.Jumps[j], tableEnds[j], s - plan.Jumps[j].Lip);
             return h;
         }
 
-        // Gully jump, by distance past the ramp lip (design speed 29 m/s, 15 degree lip, Earth gravity). It is a
-        // tabletop: past the lip the ground stays at lip height, so a car short of the design speed lands flat on
-        // the table, and at the design speed it clears the table and lands on the down slope.
-        private static float Gully(float x)
+        // A tabletop, by distance past the ramp lip. Past the lip the ground stays at lip height, so a car short of the
+        // design speed lands flat on the table, and at the design speed it clears the table and lands on the down slope.
+        private static float Table(OffroadPlan.Jump jump, float tableEnd, float x)
         {
-            if (x <= 0f || x >= TableEnd + 16f)
+            if (x <= 0f || x >= tableEnd + 16f)
                 return 0f;
-            if (x < TableEnd)
-                return GullyRampRise;
-            return Hermite(GullyRampRise, 0f, 0f, 0f, (x - TableEnd) / 16f, 16f);
+            if (x < tableEnd)
+                return jump.Rise;
+            return Hermite(jump.Rise, 0f, 0f, 0f, (x - tableEnd) / 16f, 16f);
         }
 
-        // Where the table ends: just short of where the design-speed flight comes back down to lip height.
-        private static readonly float TableEnd = FlightBack() - 6f;
-
-        private static float FlightBack()
+        // Where the design-speed flight comes back down to lip height.
+        private static float FlightBack(OffroadPlan.Jump jump)
         {
             float x = 1f;
-            while (x < 120f && LandingArc(x) > GullyRampRise)
+            while (x < 120f && LandingArc(jump, x) > jump.Rise)
                 x += .5f;
             return x;
         }
 
-        private static float LandingArc(float x)
+        private static float LandingArc(OffroadPlan.Jump jump, float x)
         {
-            float v = GullyDesignSpeed, c = Mathf.Cos(GullyAngle);
-            return GullyRampRise + x * Mathf.Tan(GullyAngle) - Gravity * x * x / (2f * v * v * c * c);
+            float v = jump.Speed, c = Mathf.Cos(jump.Angle);
+            return jump.Rise + x * Mathf.Tan(jump.Angle) - Gravity * x * x / (2f * v * v * c * c);
         }
 
         private static float Hermite(float a, float slopeA, float b, float slopeB, float t, float span)
@@ -195,26 +218,48 @@ namespace BurnWindow
         private float Curvature(int i)
         {
             int n = centers.Length - 1;
-            int a = (i - 6 + n) % n, b = (i + 6) % n;
-            Vector3 fa = Vector3.ProjectOnPlane(centers[(a + 1) % n] - centers[a], Vector3.up);
-            Vector3 fb = Vector3.ProjectOnPlane(centers[(b + 1) % n] - centers[b], Vector3.up);
-            float span = Mathf.Max(1f, Ahead(stations[a], stations[b]));
+            int a, b;
+            float span;
+            if (closed)
+            {
+                a = (i - 6 + n) % n;
+                b = (i + 6) % n;
+                span = Mathf.Max(1f, Mathf.Repeat(stations[b] - stations[a], length));
+            }
+            else
+            {
+                a = Mathf.Clamp(i - 6, 0, n - 1);
+                b = Mathf.Clamp(i + 6, 0, n - 1);
+                span = Mathf.Max(1f, stations[b] - stations[a]);
+            }
+            Vector3 fa = Vector3.ProjectOnPlane(centers[closed ? (a + 1) % n : a + 1] - centers[a], Vector3.up);
+            Vector3 fb = Vector3.ProjectOnPlane(centers[closed ? (b + 1) % n : b + 1] - centers[b], Vector3.up);
             return Vector3.SignedAngle(fa, fb, Vector3.up) * Mathf.Deg2Rad / span;
         }
 
         // Berm sections bank hard into the turn; elsewhere the road leans a little with the corners.
-        private float Berm(float s) => Mathf.Max(Mathf.Max(Window(s, 260f, 470f, 30f), Window(s, HairpinStart, HairpinEnd, 20f)),
-            Mathf.Max(Window(s, 2545f, 2705f, 25f), .45f * Window(s, CanyonStart, CanyonEnd, 20f)));
+        private float Berm(float s)
+        {
+            float berm = 0f;
+            foreach (OffroadPlan.Span span in plan.Berms)
+                berm = Mathf.Max(berm, Window(s, span) * span.Amount);
+            foreach (OffroadPlan.Span canyon in plan.Canyons)
+                berm = Mathf.Max(berm, .45f * Window(s, canyon.Start, canyon.End, 20f));
+            return berm;
+        }
 
         private float BankAt(int i)
         {
             float s = stations[i];
             float curvature = Curvature(i);
-            float calm = Mathf.Max(Window(s, GullyLip - 30f, GullyLip + 90f, 10f), Window(s, KickerLip - 25f, KickerLip + 20f, 8f));
+            float calm = 0f;
+            foreach (OffroadPlan.Jump jump in plan.Jumps)
+                calm = Mathf.Max(calm, jump.Table ? Window(s, jump.Lip - 30f, jump.Lip + 90f, 10f) :
+                    Window(s, jump.Lip - 25f, jump.Lip + 20f, 8f));
             float gain = Mathf.Lerp(250f, 1100f, Berm(s)) * (1f - calm);
             float limit = Mathf.Lerp(5f, 15f, Berm(s));
             // A right turn (positive curvature) raises the left side: negative tilt.
-            return Mathf.Clamp(-curvature * Mathf.Rad2Deg * gain / 57.3f, -limit, limit);
+            return Mathf.Clamp(-curvature * Mathf.Rad2Deg * gain / 57.3f, -limit, limit) * (1f - Flat(s));
         }
 
         // ---------- the corridor around the course ----------
@@ -257,12 +302,12 @@ namespace BurnWindow
             }
         }
 
-        private static int CellIndex(float world) => Mathf.Clamp(Mathf.RoundToInt((world + Half) / Cell), 0, Resolution - 1);
+        private int CellIndex(float world) => Mathf.Clamp(Mathf.RoundToInt((world + Half) / Cell), 0, Resolution - 1);
 
         // Interpolated course sample data at a station.
         private void AtStation(float s, out float road, out float tilt)
         {
-            s = Mathf.Repeat(s, length);
+            s = Wrap(s);
             int index = Array.BinarySearch(stations, s);
             if (index >= 0)
             {
@@ -296,11 +341,12 @@ namespace BurnWindow
             var points = new Vector3[centers.Length / 3 + 1];
             for (int i = 0; i < centers.Length - 1; i += 3)
                 points[samples++] = new Vector3(centers[i].x, RoadHeights[i], centers[i].z);
+            float half = Half;
             Parallel.For(0, coarse, z =>
             {
                 for (int x = 0; x < coarse; x++)
                 {
-                    float px = x * coarseCell - Half, pz = z * coarseCell - Half;
+                    float px = x * coarseCell - half, pz = z * coarseCell - half;
                     float weights = 0f, sum = 0f, nearest = float.MaxValue;
                     for (int i = 0; i < samples; i++)
                     {
@@ -316,15 +362,17 @@ namespace BurnWindow
                 }
             });
 
-            Parallel.For(0, Resolution, z =>
+            int resolution = Resolution;
+            float cell = Cell;
+            Parallel.For(0, resolution, z =>
             {
-                for (int x = 0; x < Resolution; x++)
+                for (int x = 0; x < resolution; x++)
                 {
-                    float px = x * Cell - Half, pz = z * Cell - Half;
-                    float fx = (px + Half) / coarseCell, fz = (pz + Half) / coarseCell;
+                    float px = x * cell - half, pz = z * cell - half;
+                    float fx = (px + half) / coarseCell, fz = (pz + half) / coarseCell;
                     float course = Bilinear(field, coarse, fx, fz);
                     float away = Bilinear(distance, coarse, fx, fz);
-                    Heights[z * Resolution + x] = course + Land(px, pz, away);
+                    Heights[z * resolution + x] = course + Land(px, pz, away);
                 }
             });
         }
@@ -339,39 +387,60 @@ namespace BurnWindow
         }
 
         // The landform around the course: quiet near the road, wilder further out, with a ring of high ground.
-        private static float Land(float x, float z, float away)
+        private float Land(float x, float z, float away)
         {
             float wild = Smooth((away - 30f) / 150f);
+            float nx = x + plan.NoiseShift.x, nz = z + plan.NoiseShift.y;
             // Domain warp so nothing lines up.
-            float wx = x + 38f * Noise.Fbm(x / 260f, z / 260f + 11.3f, 3);
-            float wz = z + 38f * Noise.Fbm(x / 260f + 7.1f, z / 260f, 3);
-            // Long east-west dunes (crests run east-west), strongest in the east and north.
-            float duneZone = Smooth((wx + 120f) / 380f) * .7f + .3f * Smooth((wz - 100f) / 300f);
-            float dunes = Noise.Ridged(wx / 260f, wz / 46f, 4) * 8.5f * duneZone;
-            // Rolling hills and a basin to the west.
-            float hills = Noise.Fbm(wx / 210f, wz / 210f, 5) * 11f;
-            float basin = -6f * Smooth(1f - Vector2.Distance(new Vector2(x, z), new Vector2(-300f, 180f)) / 260f);
+            float wx = nx + 38f * Noise.Fbm(nx / 260f, nz / 260f + 11.3f, 3);
+            float wz = nz + 38f * Noise.Fbm(nx / 260f + 7.1f, nz / 260f, 3);
+            // Long dunes with east-west crests; Dunehammer's are strongest in the east and north.
+            float duneZone = plan.DuneCover < 0f ? Smooth((wx + 120f) / 380f) * .7f + .3f * Smooth((wz - 100f) / 300f) : plan.DuneCover;
+            float dunes = Noise.Ridged(wx / plan.DuneLength, wz / plan.DuneSpacing, 4) * plan.DuneHeight * duneZone;
+            // Rolling hills and a basin.
+            float hills = Noise.Fbm(wx / 210f, wz / 210f, 5) * plan.Hills;
+            float basin = -plan.BasinDepth * Smooth(1f - Vector2.Distance(new Vector2(x, z), plan.Basin) / plan.BasinRadius);
             // Bedrock knolls.
-            float knolls = Mathf.Max(0f, Noise.Fbm(wx / 120f + 3.3f, wz / 120f, 4) - .25f) * 22f;
+            float knolls = Mathf.Max(0f, Noise.Fbm(wx / 120f + 3.3f, wz / 120f, 4) - .25f) * plan.Knolls;
             float local = (dunes + hills + knolls) * Mathf.Lerp(.25f, 1f, wild) + basin * Smooth((away - 20f) / 60f);
             // The ring of high ground that closes the horizon.
             float r = Mathf.Max(new Vector2(x * .92f, z).magnitude, Mathf.Max(Mathf.Abs(x), Mathf.Abs(z)) * .97f);
-            float rim = Smooth((r - 520f) / 230f) * (55f + 45f * Noise.Fbm(wx / 160f, wz / 160f + 5f, 4)) +
-                Smooth((r - 640f) / 120f) * 30f * Mathf.Abs(Noise.Fbm(wx / 90f, wz / 90f, 3));
+            float rim = Smooth((r - plan.Rim) / 230f) * (plan.RimHeight + 45f * Noise.Fbm(wx / 160f, wz / 160f + 5f, 4)) +
+                Smooth((r - plan.Rim - 120f) / 120f) * 30f * Mathf.Abs(Noise.Fbm(wx / 90f, wz / 90f, 3));
             return local + rim;
         }
 
         // ---------- carving the course into the land ----------
 
+        // How much of an ice pan's widening applies at a station (its margin either side, faded in).
+        private float IcePan(float s, float margin, float fade)
+        {
+            float pan = 0f;
+            foreach (OffroadPlan.Span span in plan.IcePans)
+                if (s > span.Start - margin && s < span.End + margin)
+                    pan = Mathf.Max(pan, Window(s, span.Start - margin, span.End + margin, fade));
+            return pan;
+        }
+
+        private bool OnIcePan(float s)
+        {
+            foreach (OffroadPlan.Span span in plan.IcePans)
+                if (span.Contains(s))
+                    return true;
+            return false;
+        }
+
         private void Carve()
         {
-            Parallel.For(0, Resolution, z =>
+            int resolution = Resolution;
+            float cell = Cell, half = Half;
+            Parallel.For(0, resolution, z =>
             {
-                for (int x = 0; x < Resolution; x++)
+                for (int x = 0; x < resolution; x++)
                 {
-                    int k = z * Resolution + x;
+                    int k = z * resolution + x;
                     float s = cellStation[k];
-                    float px = x * Cell - Half, pz = z * Cell - Half;
+                    float px = x * cell - half, pz = z * cell - half;
                     float land = Heights[k] + Walls(s, cellOffset[k]) + Stream(px, pz);
                     if (float.IsNaN(s))
                     {
@@ -389,48 +458,53 @@ namespace BurnWindow
                     surface += berm * outside * 1.3f * Window(ad, roadHalf + .4f, roadHalf + 6f, 2f);
                     // Micro-relief the suspension can feel: a few centimetres over a few metres.
                     float micro = .07f * Noise.Fbm(px / 3.1f, pz / 3.1f, 2) + .05f * Noise.Fbm(px / 6.3f + 9f, pz / 6.3f, 2);
-                    if (s > IcePanStart && s < IcePanEnd)
+                    if (OnIcePan(s))
                         micro *= .3f;
                     surface += micro * (1f - Smooth((ad - roadHalf) / 3f) * .4f);
-                    // Shoulders blend to the land over 16-34 m, wider where the noise says so.
+                    // Shoulders blend to the land over 16-34 m, wider where the noise says so; ice pans spread wide.
                     float shoulder = 16f + 18f * (.5f + .5f * Noise.Fbm(px / 90f, pz / 90f + 3f, 2));
-                    if (s > IcePanStart - 30f && s < IcePanEnd + 30f)
-                        shoulder += 22f * Window(s, IcePanStart - 30f, IcePanEnd + 30f, 30f);
+                    float pan = IcePan(s, 30f, 30f);
+                    shoulder += 22f * pan;
                     float blend = Smooth((ad - roadHalf - 1.5f) / shoulder);
-                    // Run-off at road level near the edge; the ice pan stays flat wide of the line.
-                    if (s > IcePanStart - 30f && s < IcePanEnd + 30f)
-                        blend *= 1f - .9f * Window(s, IcePanStart - 30f, IcePanEnd + 30f, 30f) * (1f - Smooth((ad - 20f) / 25f));
+                    // Run-off at road level near the edge; an ice pan stays flat wide of the line.
+                    blend *= 1f - .9f * pan * (1f - Smooth((ad - 20f) / 25f));
                     float carved = Mathf.Lerp(surface, land, blend);
-                    // The outpost paddock: a levelled pad south of the start straight.
-                    float pad = Window(s, PaddockStart, PaddockEnd, 18f) * Window(-d, roadHalf + 6f, PaddockDepth, 8f);
+                    // The outpost paddock: a levelled pad on the left of the start straight.
+                    float pad = Window(s, plan.PaddockStart, plan.PaddockEnd, 18f) * Window(-d, roadHalf + 6f, plan.PaddockDepth, 8f);
                     Heights[k] = Mathf.Lerp(carved, road + .1f, pad);
                 }
             });
         }
 
-        // Rock walls rising beside the canyon chicane and the gully, for the cliff faces to stand on.
+        // Rock walls rising beside canyons and gullies, for the cliff faces to stand on.
         private float Walls(float s, float d)
         {
             if (float.IsNaN(s))
                 return 0f;
             float ad = Mathf.Abs(d);
-            float canyon = Window(s, CanyonStart, CanyonEnd, 30f);
-            float gully = Window(s, GullyStart, GullyEnd, 25f);
             float wall = 0f;
-            if (canyon > 0f)
-                wall += canyon * 17f * Smooth((ad - roadHalf - 5f) / 7f) * (1f - Smooth((ad - 38f) / 30f));
-            if (gully > 0f)
-                wall += gully * 9f * Smooth((ad - roadHalf - 6f) / 8f) * (1f - Smooth((ad - 40f) / 25f));
+            foreach (OffroadPlan.Span span in plan.Canyons)
+            {
+                float canyon = Window(s, span.Start, span.End, 30f);
+                if (canyon > 0f)
+                    wall += canyon * 17f * Smooth((ad - roadHalf - 5f) / 7f) * (1f - Smooth((ad - 38f) / 30f));
+            }
+            foreach (OffroadPlan.Span span in plan.Gullies)
+            {
+                float gully = Window(s, span.Start, span.End, 25f);
+                if (gully > 0f)
+                    wall += gully * 9f * Smooth((ad - roadHalf - 6f) / 8f) * (1f - Smooth((ad - 40f) / 25f));
+            }
             return wall;
         }
 
-        // The methane stream that the ford crosses: a meandering channel across the basin.
+        // The methane stream that the ford crosses: a meandering channel.
         private Vector3 fordCenter, fordAcross;
         private bool fordReady;
 
         private void PrepareFord()
         {
-            int i = Array.BinarySearch(stations, FordStation);
+            int i = Array.BinarySearch(stations, plan.Ford);
             i = i < 0 ? ~i : i;
             fordCenter = centers[Mathf.Clamp(i, 0, centers.Length - 1)];
             fordAcross = rights[Mathf.Clamp(i, 0, centers.Length - 1)];
@@ -465,10 +539,14 @@ namespace BurnWindow
             return Vector3.Dot(rel, flow) - meander;
         }
 
+        private float StreamReach(float along) => 1f - Smooth((Mathf.Abs(along) - plan.StreamReach) / 60f);
+
         private float Stream(float x, float z)
         {
+            if (!HasFord)
+                return 0f;
             float across = StreamDistance(x, z, out float along);
-            float reach = 1f - Smooth((Mathf.Abs(along) - 120f) / 60f);
+            float reach = StreamReach(along);
             if (reach <= 0f)
                 return 0f;
             return -1.7f * reach * (1f - Smooth((Mathf.Abs(across) - 4f) / 9f));
@@ -480,32 +558,33 @@ namespace BurnWindow
         // The road corridor is left as carved.
         private void Erode(int passes)
         {
+            int resolution = Resolution;
             float talus = Cell * .75f;
             var next = new float[Heights.Length];
             for (int pass = 0; pass < passes; pass++)
             {
                 float[] h = Heights;
-                Parallel.For(1, Resolution - 1, z =>
+                Parallel.For(1, resolution - 1, z =>
                 {
-                    for (int x = 1; x < Resolution - 1; x++)
+                    for (int x = 1; x < resolution - 1; x++)
                     {
-                        int k = z * Resolution + x;
+                        int k = z * resolution + x;
                         float here = h[k];
                         float change = 0f;
                         change += Transfer(h[k - 1], here, talus);
                         change += Transfer(h[k + 1], here, talus);
-                        change += Transfer(h[k - Resolution], here, talus);
-                        change += Transfer(h[k + Resolution], here, talus);
+                        change += Transfer(h[k - resolution], here, talus);
+                        change += Transfer(h[k + resolution], here, talus);
                         float keep = float.IsNaN(cellStation[k]) ? 0f : 1f - Smooth((Mathf.Abs(cellOffset[k]) - roadHalf - 3f) / 6f);
                         next[k] = here + change * (1f - keep);
                     }
                 });
-                for (int x = 0; x < Resolution; x++)
+                for (int x = 0; x < resolution; x++)
                 {
                     next[x] = h[x];
-                    next[(Resolution - 1) * Resolution + x] = h[(Resolution - 1) * Resolution + x];
-                    next[x * Resolution] = h[x * Resolution];
-                    next[x * Resolution + Resolution - 1] = h[x * Resolution + Resolution - 1];
+                    next[(resolution - 1) * resolution + x] = h[(resolution - 1) * resolution + x];
+                    next[x * resolution] = h[x * resolution];
+                    next[x * resolution + resolution - 1] = h[x * resolution + resolution - 1];
                 }
                 Array.Copy(next, Heights, Heights.Length);
             }
@@ -529,21 +608,24 @@ namespace BurnWindow
 
         private void Paint()
         {
-            float texel = TileSize / SplatResolution;
-            Parallel.For(0, SplatResolution, row =>
+            int splat = SplatResolution, resolution = Resolution;
+            float texel = TileSize / splat, cell = Cell, half = Half;
+            // Gravel collects on the low ground: below about 10 m on Dunehammer, relative to the lowest road elsewhere.
+            float low = plan.LowestRoad - 4.6f;
+            Parallel.For(0, splat, row =>
             {
-                for (int col = 0; col < SplatResolution; col++)
+                for (int col = 0; col < splat; col++)
                 {
-                    float px = (col + .5f) * texel - Half, pz = (row + .5f) * texel - Half;
+                    float px = (col + .5f) * texel - half, pz = (row + .5f) * texel - half;
                     int cx = CellIndex(px), cz = CellIndex(pz);
-                    int k = cz * Resolution + cx;
+                    int k = cz * resolution + cx;
                     float s = cellStation[k];
                     float d = float.IsNaN(s) ? float.PositiveInfinity : Mathf.Abs(cellOffset[k]);
                     // Slope from the heightmap.
-                    int xa = Mathf.Max(0, cx - 1), xb = Mathf.Min(Resolution - 1, cx + 1);
-                    int za = Mathf.Max(0, cz - 1), zb = Mathf.Min(Resolution - 1, cz + 1);
-                    float gx = (Heights[cz * Resolution + xb] - Heights[cz * Resolution + xa]) / ((xb - xa) * Cell);
-                    float gz = (Heights[zb * Resolution + cx] - Heights[za * Resolution + cx]) / ((zb - za) * Cell);
+                    int xa = Mathf.Max(0, cx - 1), xb = Mathf.Min(resolution - 1, cx + 1);
+                    int za = Mathf.Max(0, cz - 1), zb = Mathf.Min(resolution - 1, cz + 1);
+                    float gx = (Heights[cz * resolution + xb] - Heights[cz * resolution + xa]) / ((xb - xa) * cell);
+                    float gz = (Heights[zb * resolution + cx] - Heights[za * resolution + cx]) / ((zb - za) * cell);
                     float slope = Mathf.Atan(Mathf.Sqrt(gx * gx + gz * gz)) * Mathf.Rad2Deg;
                     float height = Heights[k];
                     float n1 = Noise.Fbm(px / 7f, pz / 7f, 3), n2 = Noise.Fbm(px / 23f + 4f, pz / 23f, 3);
@@ -551,19 +633,22 @@ namespace BurnWindow
                     // Off the course: dirt on the flats, gravel lower down and on rougher slopes, bare ice bedrock on
                     // steep ground and knoll tops, methane-soaked slush in the stream.
                     float dirt = 1f, gravel = 0f, ice = 0f, slush = 0f;
-                    gravel = Smooth((slope - 14f + 8f * n1) / 10f) * .8f + Smooth((10f - height + 6f * n2) / 6f) * .7f;
+                    gravel = Smooth((slope - 14f + 8f * n1) / 10f) * .8f + Smooth((10f + low - height + 6f * n2) / 6f) * .7f;
                     ice = Smooth((slope - 31f + 6f * n1) / 7f);
-                    float across = StreamDistance(px, pz, out float along);
-                    float reach = 1f - Smooth((Mathf.Abs(along) - 120f) / 60f);
-                    slush = reach * (1f - Smooth((Mathf.Abs(across) - 6f - 3f * n1) / 4f));
+                    if (HasFord)
+                    {
+                        float across = StreamDistance(px, pz, out float along);
+                        slush = StreamReach(along) * (1f - Smooth((Mathf.Abs(across) - 6f - 3f * n1) / 4f));
+                    }
 
                     if (!float.IsNaN(s))
                     {
                         // The course surface, blended into the land over a couple of metres with a noisy edge.
-                        CourseSurface(Mathf.Repeat(s, length), n1, n2, out float cd, out float cg, out float ci, out float cs);
+                        CourseSurface(Wrap(s), n1, n2, out float cd, out float cg, out float ci, out float cs);
                         float edge = roadHalf + 2.5f + 2.5f * n1;
-                        if (s > IcePanStart - 40f && s < IcePanEnd + 40f)
-                            edge += 26f * Window(s, IcePanStart - 10f, IcePanEnd + 10f, 25f) * (.75f + .25f * n2);
+                        foreach (OffroadPlan.Span pan in plan.IcePans)
+                            if (s > pan.Start - 40f && s < pan.End + 40f)
+                                edge += 26f * Window(s, pan.Start - 10f, pan.End + 10f, 25f) * (.75f + .25f * n2);
                         float w = 1f - Smooth((d - edge) / 3.5f);
                         dirt = Mathf.Lerp(dirt, cd, w);
                         gravel = Mathf.Lerp(gravel, cg, w);
@@ -575,7 +660,7 @@ namespace BurnWindow
                     }
 
                     float sum = dirt + gravel + ice + slush;
-                    int o = (row * SplatResolution + col) * 4;
+                    int o = (row * splat + col) * 4;
                     Splat[o] = dirt / sum;
                     Splat[o + 1] = gravel / sum;
                     Splat[o + 2] = ice / sum;
@@ -587,21 +672,25 @@ namespace BurnWindow
         // The driving surface by sector.
         private void CourseSurface(float s, float n1, float n2, out float dirt, out float gravel, out float ice, out float slush)
         {
-            gravel = Window(s, SwitchbacksStart, SwitchbacksEnd, 25f) * Smooth(.9f + n1 * .6f);
-            gravel = Mathf.Max(gravel, Window(s, HairpinStart + 40f, HairpinEnd + 40f, 20f) * Smooth(.55f + n2));
-            ice = Window(s, IcePanStart, IcePanEnd, 22f) * Smooth(1.2f + n1 * .8f);
-            slush = Window(s, FordStation - 15f, FordStation + 15f, 5f);
+            gravel = 0f;
+            foreach (OffroadPlan.Span span in plan.Gravel)
+                gravel = Mathf.Max(gravel, Window(s, span) * (span.Amount >= 0f ? Smooth(span.Amount + n1 * .6f) : Smooth(-span.Amount + n2)));
+            ice = 0f;
+            foreach (OffroadPlan.Span pan in plan.IcePans)
+                ice = Mathf.Max(ice, Window(s, pan.Start, pan.End, 22f) * Smooth(1.2f + n1 * .8f));
+            slush = HasFord ? Window(s, plan.Ford - 15f, plan.Ford + 15f, 5f) : 0f;
             dirt = Mathf.Max(0f, 1f - gravel - ice - slush);
         }
 
         // Layer weights at a world point (bilinear), for the wheels.
         internal void Weights(float x, float z, out float dirt, out float gravel, out float ice, out float slush)
         {
-            float texel = TileSize / SplatResolution;
+            int splat = SplatResolution;
+            float texel = TileSize / splat;
             float fx = (x + Half) / texel - .5f, fz = (z + Half) / texel - .5f;
-            int x0 = Mathf.Clamp((int)Mathf.Floor(fx), 0, SplatResolution - 2), z0 = Mathf.Clamp((int)Mathf.Floor(fz), 0, SplatResolution - 2);
+            int x0 = Mathf.Clamp((int)Mathf.Floor(fx), 0, splat - 2), z0 = Mathf.Clamp((int)Mathf.Floor(fz), 0, splat - 2);
             float tx = Mathf.Clamp01(fx - x0), tz = Mathf.Clamp01(fz - z0);
-            int a = (z0 * SplatResolution + x0) * 4, b = a + 4, c = a + SplatResolution * 4, e = c + 4;
+            int a = (z0 * splat + x0) * 4, b = a + 4, c = a + splat * 4, e = c + 4;
             float W(int layer) => Mathf.Lerp(Mathf.Lerp(Splat[a + layer], Splat[b + layer], tx),
                 Mathf.Lerp(Splat[c + layer], Splat[e + layer], tx), tz);
             dirt = W(0);
@@ -613,22 +702,25 @@ namespace BurnWindow
         // Unity's float[,] layouts for TerrainData.
         internal float[,] HeightmapForUnity()
         {
-            var result = new float[Resolution, Resolution];
-            Parallel.For(0, Resolution, z =>
+            int resolution = Resolution;
+            var result = new float[resolution, resolution];
+            float bottom = Bottom, range = HeightRange;
+            Parallel.For(0, resolution, z =>
             {
-                for (int x = 0; x < Resolution; x++)
-                    result[z, x] = Mathf.Clamp01((Heights[z * Resolution + x] - Bottom) / HeightRange);
+                for (int x = 0; x < resolution; x++)
+                    result[z, x] = Mathf.Clamp01((Heights[z * resolution + x] - bottom) / range);
             });
             return result;
         }
 
         internal float[,,] AlphamapsForUnity()
         {
-            var result = new float[SplatResolution, SplatResolution, 4];
-            for (int z = 0; z < SplatResolution; z++)
-                for (int x = 0; x < SplatResolution; x++)
+            int splat = SplatResolution;
+            var result = new float[splat, splat, 4];
+            for (int z = 0; z < splat; z++)
+                for (int x = 0; x < splat; x++)
                 {
-                    int o = (z * SplatResolution + x) * 4;
+                    int o = (z * splat + x) * 4;
                     for (int l = 0; l < 4; l++)
                         result[z, x, l] = Splat[o + l];
                 }
@@ -643,6 +735,7 @@ namespace BurnWindow
             return !float.IsNaN(station);
         }
     }
+
 
     // Deterministic, thread-safe gradient noise for the terrain and its textures.
     internal static class Noise

@@ -29,7 +29,14 @@ $Flags = @(
     "-orbital-circuit-smoke", "-orbital-solo-smoke",
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
-    "-ground-trial-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-gp-circuits-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-wheel-contact-smoke", "-ground-roll-smoke", "-ground-bike-smoke",
+    "-ground-trial-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-gp-circuits-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke",
+    "-dunehammer-drive-smoke -offroad-course selk-drop", "-dunehammer-drive-smoke -offroad-course ligeia-knot",
+    "-dunehammer-drive-smoke -offroad-course hotei-ring", "-dunehammer-drive-smoke -offroad-course xanadu-traverse",
+    "-dunehammer-drive-smoke -offroad-course belet-crossing",
+    "-dunehammer-smoke -offroad-course selk-drop", "-dunehammer-smoke -offroad-course ligeia-knot",
+    "-dunehammer-smoke -offroad-course hotei-ring", "-dunehammer-smoke -offroad-course xanadu-traverse",
+    "-dunehammer-smoke -offroad-course belet-crossing",
+    "-wheel-contact-smoke", "-ground-roll-smoke", "-ground-bike-smoke",
     "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke", "-rival-pace-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke",
@@ -48,7 +55,8 @@ $logDir = Join-Path $PSScriptRoot "smoke-logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $results = @()
 foreach ($flag in $Flags) {
-    $log = Join-Path $logDir (($flag -replace "\s.*$","").TrimStart("-") + ".log")
+    # An offroad course flag logs under the course's name: dunehammer-drive-smoke-selk-drop.log
+    $log = Join-Path $logDir ((($flag -replace "\s+-offroad-course\s+","-") -replace "\s.*$","").TrimStart("-") + ".log")
     $extra = @()
     if ($flag -in "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke", "-rival-pace-smoke") {
         $extra = @("-nographics")
