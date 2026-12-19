@@ -61,7 +61,8 @@ namespace BurnWindow
         internal static bool GroundSmoke => !returningFromSolo && (Has("-copper-ridge-smoke") || GroundRollSmoke || MotorcycleSmoke);
         internal static bool GroundHandlingSmoke => Has("-ground-handling-smoke");
         internal static bool GroundSlideSmoke => Has("-ground-slide-smoke");
-        internal static bool GroundClassSmoke => Has("-ground-class-smoke");
+        internal static bool GroundClassSmoke => Has("-ground-class-smoke") || BikeArcadeSmoke;
+        internal static bool BikeArcadeSmoke => Has("-bike-arcade-smoke");
         internal static bool GroundArcadeSmoke => Has("-copper-ridge-arcade-smoke") || DomeSmokeCourse >= 0;
         // Arcade races on the domed circuits, which also check that the trackside kit loaded.
         internal static int DomeSmokeCourse => Has("-ringward-dome-smoke") ? GroundCourse.RingwardDomeIndex :

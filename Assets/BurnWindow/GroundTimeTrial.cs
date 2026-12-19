@@ -39,12 +39,19 @@ namespace BurnWindow
         private GroundHandlingVerification handlingCheck;
         private GroundSlideVerification slideCheck;
         private GroundClassVerification classCheck;
+        private MotorcycleArcadeVerification bikeArcadeCheck;
 
         private void Awake()
         {
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.BikeArcadeSmoke)
+            {
+                bikeArcadeCheck = new MotorcycleArcadeVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.GroundClassSmoke)
             {
                 classCheck = new GroundClassVerification(transform);
@@ -181,14 +188,29 @@ namespace BurnWindow
         {
             var body = new GameObject(useBike ? MotorcycleDriving.Name : "Ground car");
             body.transform.SetParent(parent, false);
-            var collider = body.AddComponent<BoxCollider>();
-            collider.center = useBike ? new Vector3(0f, .42f, 0f) : new Vector3(0f, .63f, 0f);
-            collider.size = useBike ? new Vector3(.51f, .61f, 1.87f) : new Vector3(1.80f, .69f, 4.38f);
-            collider.material = new PhysicsMaterial("Chassis contact")
+            var chassis = new PhysicsMaterial("Chassis contact")
             {
                 dynamicFriction = .12f, staticFriction = .16f, bounciness = 0f,
                 frictionCombine = PhysicsMaterialCombine.Minimum
             };
+            BoxCollider collider = null;
+            if (useBike)
+            {
+                // The V-280R's teardrop body, high enough off the road to lean past 60 degrees on the tyres.
+                var capsule = body.AddComponent<CapsuleCollider>();
+                capsule.direction = 2;
+                capsule.center = new Vector3(0f, .5f, 0f);
+                capsule.radius = .28f;
+                capsule.height = 2.15f;
+                capsule.material = chassis;
+            }
+            else
+            {
+                collider = body.AddComponent<BoxCollider>();
+                collider.center = new Vector3(0f, .63f, 0f);
+                collider.size = new Vector3(1.80f, .69f, 4.38f);
+                collider.material = chassis;
+            }
             body.AddComponent<GroundContact>().Report = contact;
             if (useBike)
             {
@@ -290,7 +312,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -342,6 +364,11 @@ namespace BurnWindow
         private void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (bikeArcadeCheck != null)
+            {
+                bikeArcadeCheck.Step(dt);
+                return;
+            }
             if (classCheck != null)
             {
                 classCheck.Step(dt);
@@ -512,8 +539,9 @@ namespace BurnWindow
             bool arcadeCar = vehicle is GroundDriving { Arcade: true };
             // Less gravity means less grip to plan with.
             float weight = Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, arcadeCar ? .5f : 1f);
-            float cornering = (riding ? 3.1f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
-            float braking = (riding ? 4.8f : arcadeCar ? 12f : 6.8f) * skill * weight;
+            // The V-280R plans with most of the ~2.2 g it can corner at and the 16 m/s^2 it can stop at.
+            float cornering = (riding ? 21f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
+            float braking = (riding ? 12.5f : arcadeCar ? 12f : 6.8f) * skill * weight;
             // A Racing class car corners and stops harder than the Club the numbers above were set for.
             if (arcadeCar && vehicle is GroundDriving planned)
             {
@@ -522,7 +550,7 @@ namespace BurnWindow
                 braking *= planned.BrakingScale;
             }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
-            float horizon = arcadeCar || (riding && skill != 1f) ? 260f : 105f;
+            float horizon = arcadeCar || riding ? 260f : 105f;
             // On loose ground (Dunehammer) the guide plans with the grip under the line, and arrives at jumps and the
             // ford at their advised speeds.
             float looseGrip = vehicle is GroundDriving tyres ? tyres.LooseSurfaceGrip : 0f;
@@ -547,14 +575,12 @@ namespace BurnWindow
                 Vector3 pathHeading = motion.sqrMagnitude > 16f ? Vector3.Lerp(flatForward, motion.normalized, .62f) : flatForward;
                 float pathAngle = Vector3.SignedAngle(pathHeading, toTarget, Vector3.up);
                 float curvature = 2f * Mathf.Sin(pathAngle * Mathf.Deg2Rad) / Mathf.Max(2f, toTarget.magnitude);
-                float speed = vehicle.Speed;
-                float lateralLimit = Mathf.Lerp(7.7f, 11.55f, Mathf.InverseLerp(7f, 23f, speed));
-                float capacity = Mathf.Min(.37f, lateralLimit / Mathf.Max(1f, speed * speed));
-                steer = Mathf.Sign(curvature) * Mathf.Pow(Mathf.Clamp01(Mathf.Abs(curvature) / capacity), 1f / 1.12f);
+                steer = MotorcycleDriving.StickForCurvature(curvature, vehicle.Speed);
                 GroundCourse.Frame frame = course.Sample(station);
                 float offset = Mathf.Abs(Vector3.Dot(vehicle.Body.position - frame.Center, frame.Right));
-                float correction = Mathf.Max(Mathf.InverseLerp(1.3f, 4.6f, offset), Mathf.InverseLerp(.32f, .98f, Mathf.Abs(steer)));
-                targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(17f * skill, targetSpeed), .72f * correction);
+                // Wide of the line: ease off to get back on it (full stick alone is normal in a hairpin).
+                float correction = Mathf.InverseLerp(2.2f, 5.5f, offset);
+                targetSpeed = Mathf.Lerp(targetSpeed, Mathf.Min(24f * skill, targetSpeed), .6f * correction);
             }
             else if (vehicle is GroundDriving car && car.UsesSpeedSensitiveSteeringLock)
             {
@@ -698,7 +724,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));
@@ -714,8 +740,9 @@ namespace BurnWindow
             Vector3 velocity = Vector3.ProjectOnPlane(vehicle.Body.linearVelocity, Vector3.up);
             if (velocity.sqrMagnitude > 36f && Vector3.Dot(velocity, heading) > 0f)
                 heading = Vector3.Lerp(heading, velocity.normalized, .28f).normalized;
-            Vector3 aim = body.position + Vector3.up * (Riding ? 1.07f : 1.32f);
-            Vector3 desired = aim - heading * (Riding ? 7.15f : 7.4f) + Vector3.up * (Riding ? 2.85f : 2.8f);
+            // The bike's chase view sits low and close, so the road rushes past; it banks a little with the lean.
+            Vector3 aim = body.position + Vector3.up * (Riding ? .95f : 1.32f);
+            Vector3 desired = aim - heading * (Riding ? 5.3f : 7.4f) + Vector3.up * (Riding ? 1.5f : 2.8f);
             if (Physics.Linecast(aim, desired, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) &&
                 hit.collider.attachedRigidbody != vehicle.Body)
                 desired = hit.point + hit.normal * .33f;
@@ -727,10 +754,11 @@ namespace BurnWindow
             {
                 camera.transform.position = Vector3.Lerp(camera.transform.position, desired, switched ? 1f : blend);
                 Vector3 look = aim + heading * 9f - camera.transform.position;
-                camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look), blend);
+                Vector3 viewUp = Riding ? Quaternion.AngleAxis(-motorcycle.Lean * .3f, look) * Vector3.up : Vector3.up;
+                camera.transform.rotation = Quaternion.Slerp(camera.transform.rotation, Quaternion.LookRotation(look, viewUp), blend);
             }
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView,
-                GroundSpeedFx.FieldOfView(vehicle.Speed), blend);
+                GroundSpeedFx.FieldOfView(vehicle.Speed, Riding), blend);
             GroundSpeedFx.Show(camera, vehicle.Speed);
             if (switched)
                 GroundSpeedFx.Announce(camera);
@@ -911,7 +939,7 @@ namespace BurnWindow
         }
 
         // Car materials are named <model>_<part>, such as V720R_Paint or V990X_Gunmetal.
-        private static Material CarMaterial(string name, Color? paint)
+        internal static Material CarMaterial(string name, Color? paint)
         {
             static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out Color c) ? c : Color.magenta;
             string part = name.Substring(name.IndexOf('_') + 1);
@@ -922,7 +950,11 @@ namespace BurnWindow
                 _ when part.StartsWith("Livery_Burgundy") => (Hex("8C202B"), .55f, 0f, Color.black),
                 _ when part.StartsWith("Vent") => (Hex("1E2024"), .5f, .6f, Color.black),
                 _ when part.StartsWith("Glass") => (Hex("16191D"), .9f, .2f, Color.black),
-                _ when part.StartsWith("Tire") => (Hex("141516"), .05f, 0f, Color.black),
+                _ when part.StartsWith("Tire") || part.StartsWith("Rubber") => (Hex("141516"), .05f, 0f, Color.black),
+                _ when part.StartsWith("WheelDisc") => (Hex("2E3237"), .55f, .6f, Color.black),
+                _ when part.StartsWith("Spring") => (Hex("C99A2E"), .6f, .8f, Color.black),
+                _ when part.StartsWith("Headlight") => (Hex("F4F6FF"), .7f, 0f, new Color(1.6f, 1.6f, 1.7f)),
+                _ when part.StartsWith("TailLight") => (Hex("C0140F"), .7f, 0f, new Color(1.8f, .08f, .04f)),
                 _ when part.StartsWith("WheelCover") => (Hex("33373C"), .45f, .35f, Color.black),
                 _ when part.StartsWith("Emblem") => (Hex("C9C3B4"), .6f, .3f, Color.black),
                 _ when part.StartsWith("Gunmetal") => (Hex("4A4E54"), .55f, .7f, Color.black),

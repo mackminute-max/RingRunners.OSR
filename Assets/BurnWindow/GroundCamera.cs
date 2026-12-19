@@ -43,7 +43,7 @@ namespace BurnWindow
                 // Each car model sets its own seat with a GroundCarView on the body.
                 Vector3 seat = riding ? new Vector3(0f, 1.32f, .28f) : new Vector3(0f, 1.2f, .42f);
                 float pitch = riding ? 7f : 4f;
-                if (!riding && car.TryGetComponent(out GroundCarView carView))
+                if (car.TryGetComponent(out GroundCarView carView))
                 {
                     seat = carView.HoodSeat;
                     pitch = carView.HoodPitch;
@@ -55,8 +55,8 @@ namespace BurnWindow
             if (view != GroundView.LowChase)
                 return false;
 
-            Vector3 focus = car.position + Vector3.up * (riding ? 1f : 1.05f);
-            Vector3 desired = focus - heading * (riding ? 4f : 4.9f) + Vector3.up * (riding ? .65f : .6f);
+            Vector3 focus = car.position + Vector3.up * (riding ? .8f : 1.05f);
+            Vector3 desired = focus - heading * (riding ? 3.6f : 4.9f) + Vector3.up * (riding ? .45f : .6f);
             if (Physics.Linecast(focus, desired, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) &&
                 hit.collider.attachedRigidbody != body)
                 desired = hit.point + hit.normal * .25f;

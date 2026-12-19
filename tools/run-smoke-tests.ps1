@@ -30,7 +30,7 @@ $Flags = @(
     "-combined-championship-smoke", "-titan-championship-smoke -mixed-schedule-smoke",
     "-antigrav-championship-smoke", "-ground-championship-smoke",
     "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-dunehammer-smoke", "-dunehammer-drive-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
-    "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-proving-ground-smoke",
+    "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
     "-trial-menu-smoke",
     "-front-end-smoke"
@@ -50,7 +50,7 @@ $results = @()
 foreach ($flag in $Flags) {
     $log = Join-Path $logDir (($flag -replace "\s.*$","").TrimStart("-") + ".log")
     $extra = @()
-    if ($flag -in "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke") {
+    if ($flag -in "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-bike-arcade-smoke") {
         $extra = @("-nographics")
     }
     if ($flag -eq "-ground-handling-smoke") {

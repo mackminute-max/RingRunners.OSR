@@ -2,9 +2,195 @@ using UnityEngine;
 
 namespace BurnWindow
 {
+    // Builds the motorcycle's look and moves its parts with the physics.
     internal static class MotorcycleView
     {
+        private const string ModelPath = "Ground/Vanden_V280R";
+        // Steering axis in body space: 12 degrees of rake, the top leaning back.
+        private static readonly Vector3 SteeringAxis = new(0f, .978148f, -.207912f);
+
         internal static (Transform Shell, Transform[] Wheels, Transform Rider) Create(Transform parent)
+        {
+            var prefab = Resources.Load<GameObject>(ModelPath);
+            if (prefab != null && FromModel(parent, prefab) is { } model)
+                return model;
+            return CreatePrimitive(parent);
+        }
+
+        // The V-280R model: the wheel hubs, steering and swingarms move with the physics.
+        private static (Transform, Transform[], Transform)? FromModel(Transform parent, GameObject prefab)
+        {
+            var shell = new GameObject("V-280R body").transform;
+            shell.SetParent(parent, false);
+            var offset = new GameObject("V-280R centring").transform;
+            offset.SetParent(shell, false);
+            Object.Instantiate(prefab, offset, false).name = "V-280R model";
+            var cache = new System.Collections.Generic.Dictionary<string, Material>();
+            foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
+            {
+                Material[] materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    string key = materials[i] != null ? materials[i].name : "";
+                    if (!cache.TryGetValue(key, out Material material))
+                        cache[key] = material = key.EndsWith("_Glass") ? SmokedGlass(key) : GroundTimeTrial.CarMaterial(key, null);
+                    materials[i] = material;
+                }
+                renderer.sharedMaterials = materials;
+            }
+            foreach (Collider collider in shell.GetComponentsInChildren<Collider>())
+                Object.Destroy(collider);
+
+            Transform frontWheel = Find(shell, "Wheel_F"), rearWheel = Find(shell, "Wheel_R"), steer = Find(shell, "Steer_F");
+            if (frontWheel == null || rearWheel == null || steer == null)
+            {
+                Object.Destroy(shell.gameObject);
+                return null;
+            }
+            // Centre the model between its axles.
+            Vector3 middle = (shell.InverseTransformPoint(frontWheel.position) + shell.InverseTransformPoint(rearWheel.position)) * .5f;
+            offset.localPosition = new Vector3(-middle.x, 0f, -middle.z);
+
+            var rig = parent.gameObject.AddComponent<MotorcycleRig>();
+            rig.Shell = shell;
+            rig.FrontHub = Hub(shell, frontWheel, "Front hub");
+            steer.SetParent(rig.FrontHub, true);
+            rig.Steer = steer;
+            rig.SteerRest = steer.localRotation;
+            rig.SteerAxis = rig.FrontHub.InverseTransformDirection(shell.TransformDirection(SteeringAxis)).normalized;
+            rig.RearHub = Hub(shell, rearWheel, "Rear hub");
+            rig.FrontWheel = frontWheel;
+            rig.RearWheel = rearWheel;
+            rig.FrontWheelRest = frontWheel.localRotation;
+            rig.RearWheelRest = rearWheel.localRotation;
+            rig.FrontSpinAxis = frontWheel.parent.InverseTransformDirection(shell.right).normalized;
+            rig.RearSpinAxis = rearWheel.parent.InverseTransformDirection(shell.right).normalized;
+            rig.FrontArm = Arm(shell, Find(shell, "Susp_F_Arm"), rig.FrontHub);
+            rig.RearArm = Arm(shell, Find(shell, "Susp_R_Arm"), rig.RearHub);
+            rig.FrontDamper = Damper(shell, Find(shell, "Susp_F_Damper"), rig.FrontArm);
+            rig.RearDamper = Damper(shell, Find(shell, "Susp_R_Damper"), rig.RearArm);
+
+            // The rider sways a little about the hips, inside the canopy.
+            Transform rider = Find(shell, "Rider");
+            Transform hips = null;
+            if (rider != null)
+            {
+                Bounds seated = LocalBounds(shell, rider.GetComponentInChildren<Renderer>());
+                hips = new GameObject("Rider hips").transform;
+                hips.SetParent(shell, false);
+                hips.localPosition = new Vector3(0f, seated.min.y + .1f, seated.center.z);
+                rider.SetParent(hips, true);
+                // Eye point for the cockpit camera.
+                GroundCarView.Add(parent.gameObject, new Vector3(0f, seated.max.y - .12f, seated.center.z + .2f), 3f);
+            }
+            return (shell, new[] { rig.FrontHub, rig.RearHub }, hips);
+        }
+
+        // The canopy is smoked but see-through, so the rider shows inside.
+        private static Material SmokedGlass(string name)
+        {
+            Material glass = GroundTimeTrial.CarMaterial(name, null);
+            glass.color = new Color(.07f, .09f, .11f, .5f);
+            glass.SetFloat("_Mode", 3f);
+            glass.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            glass.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            glass.SetInt("_ZWrite", 0);
+            glass.DisableKeyword("_ALPHATEST_ON");
+            glass.DisableKeyword("_ALPHABLEND_ON");
+            glass.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            glass.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            return glass;
+        }
+
+        private static Transform Hub(Transform shell, Transform wheel, string name)
+        {
+            var hub = new GameObject(name).transform;
+            hub.SetParent(shell, false);
+            hub.localPosition = shell.InverseTransformPoint(wheel.position);
+            return hub;
+        }
+
+        private static MotorcycleRig.Link Arm(Transform shell, Transform part, Transform hub)
+        {
+            if (part == null)
+                return null;
+            return new MotorcycleRig.Link
+            {
+                Part = part,
+                Rest = part.localRotation,
+                Pivot = shell.InverseTransformPoint(part.position),
+                Target = hub.localPosition,
+                Hub = hub
+            };
+        }
+
+        // A damper hangs from its chassis mount (the part's origin) and reaches along its longest axis to the
+        // swingarm; it turns and stretches to follow the arm.
+        private static MotorcycleRig.Link Damper(Transform shell, Transform part, MotorcycleRig.Link arm)
+        {
+            if (part == null || arm == null)
+                return null;
+            var filter = part.GetComponent<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null)
+                return null;
+            Bounds mesh = filter.sharedMesh.bounds;
+            int axis = mesh.size.x > mesh.size.y ? (mesh.size.x > mesh.size.z ? 0 : 2) : (mesh.size.y > mesh.size.z ? 1 : 2);
+            Vector3 near = mesh.center, far = mesh.center;
+            near[axis] = mesh.min[axis];
+            far[axis] = mesh.max[axis];
+            // The far end is the one away from the origin.
+            if (near.sqrMagnitude > far.sqrMagnitude)
+                (near, far) = (far, near);
+            return new MotorcycleRig.Link
+            {
+                Part = part,
+                Rest = part.localRotation,
+                Pivot = shell.InverseTransformPoint(part.position),
+                Target = shell.InverseTransformPoint(part.TransformPoint(far)),
+                Axis = axis,
+                Scale = part.localScale,
+                Carrier = arm
+            };
+        }
+
+        private static Transform Find(Transform root, string name)
+        {
+            foreach (Transform child in root.GetComponentsInChildren<Transform>(true))
+                if (child.name == name)
+                    return child;
+            return null;
+        }
+
+        private static Bounds LocalBounds(Transform space, Renderer renderer)
+        {
+            Bounds world = renderer.bounds;
+            var local = new Bounds(space.InverseTransformPoint(world.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = world.center + Vector3.Scale(world.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                local.Encapsulate(space.InverseTransformPoint(corner));
+            }
+            return local;
+        }
+
+        internal static void Draw(MotorcycleDriving bike, Transform[] hubs)
+        {
+            if (bike.Body.TryGetComponent(out MotorcycleRig rig))
+            {
+                rig.Draw(bike);
+                return;
+            }
+            // Primitive fallback: wheel carriers hang at the suspension length.
+            float mount = MotorcycleDriving.MountY;
+            hubs[0].localPosition = new Vector3(0f, mount - bike.FrontDrop, MotorcycleDriving.FrontAxle);
+            hubs[0].localRotation = Quaternion.Euler(0f, bike.SteerAngle, 0f) * Quaternion.Euler(bike.FrontSpin, 0f, 0f);
+            hubs[1].localPosition = new Vector3(0f, mount - bike.RearDrop, MotorcycleDriving.RearAxle);
+            hubs[1].localRotation = Quaternion.Euler(bike.RearSpin, 0f, 0f);
+        }
+
+        // The MR-12's primitive shapes, kept as a fallback if the model asset is missing.
+        private static (Transform Shell, Transform[] Wheels, Transform Rider) CreatePrimitive(Transform parent)
         {
             var shell = new GameObject("MR-12 model").transform;
             shell.SetParent(parent, false);
@@ -44,7 +230,7 @@ namespace BurnWindow
                 var carrier = new GameObject(label + " wheel carrier").transform;
                 carrier.SetParent(shell, false);
                 float width = axle == 0 ? .118f : .18f;
-                Disc(carrier, label + " tire", MotorcycleDriving.Radius, width, black);
+                Disc(carrier, label + " tire", axle == 0 ? MotorcycleDriving.FrontRadius : MotorcycleDriving.RearRadius, width, black);
                 Disc(carrier, label + " rim", .234f, width + .008f, slate);
                 Disc(carrier, label + " hub", .077f, width + .033f, alloy);
                 for (int i = 0; i < 5; i++)
@@ -116,6 +302,83 @@ namespace BurnWindow
             collider.enabled = false;
             Object.Destroy(collider);
             return part.transform;
+        }
+    }
+}
+
+namespace BurnWindow
+{
+    // The moving parts of the V-280R model, in its body space.
+    internal sealed class MotorcycleRig : MonoBehaviour
+    {
+        internal sealed class Link
+        {
+            internal Transform Part, Hub;
+            internal Quaternion Rest;
+            internal Vector3 Pivot, Target, Scale;
+            internal int Axis;
+            internal Link Carrier;
+            // The arm's swing this frame, about the body's right axis.
+            internal Quaternion Swing = Quaternion.identity;
+        }
+
+        internal Transform Shell, FrontHub, RearHub, Steer, FrontWheel, RearWheel;
+        internal Quaternion SteerRest, FrontWheelRest, RearWheelRest;
+        internal Vector3 SteerAxis, FrontSpinAxis, RearSpinAxis;
+        internal Link FrontArm, RearArm, FrontDamper, RearDamper;
+        private Vector3 frontRest, rearRest;
+        private bool started;
+
+        internal void Draw(MotorcycleDriving bike)
+        {
+            if (!started)
+            {
+                frontRest = FrontHub.localPosition;
+                rearRest = RearHub.localPosition;
+                started = true;
+            }
+            // Hubs ride at the suspension length, kept inside the model's travel.
+            float mount = MotorcycleDriving.MountY;
+            FrontHub.localPosition = new Vector3(frontRest.x,
+                Mathf.Clamp(mount - bike.FrontDrop, frontRest.y - .08f, frontRest.y + .09f), frontRest.z);
+            RearHub.localPosition = new Vector3(rearRest.x,
+                Mathf.Clamp(mount - bike.RearDrop, rearRest.y - .08f, rearRest.y + .09f), rearRest.z);
+            Steer.localRotation = Quaternion.AngleAxis(bike.SteerAngle, SteerAxis) * SteerRest;
+            FrontWheel.localRotation = Quaternion.AngleAxis(bike.FrontSpin, FrontSpinAxis) * FrontWheelRest;
+            RearWheel.localRotation = Quaternion.AngleAxis(bike.RearSpin, RearSpinAxis) * RearWheelRest;
+            Swing(FrontArm);
+            Swing(RearArm);
+            Stretch(FrontDamper);
+            Stretch(RearDamper);
+        }
+
+        private void Swing(Link arm)
+        {
+            if (arm == null)
+                return;
+            Vector3 rest = arm.Target - arm.Pivot, now = arm.Hub.localPosition - arm.Pivot;
+            float angle = Mathf.Atan2(now.y, Mathf.Abs(now.z)) - Mathf.Atan2(rest.y, Mathf.Abs(rest.z));
+            // Pointing forward or backward decides which way a rising hub turns the arm.
+            float sign = rest.z >= 0f ? -1f : 1f;
+            arm.Swing = Quaternion.AngleAxis(sign * angle * Mathf.Rad2Deg, Vector3.right);
+            Vector3 axis = arm.Part.parent.InverseTransformDirection(Shell.right);
+            arm.Part.localRotation = Quaternion.AngleAxis(sign * angle * Mathf.Rad2Deg, axis) * arm.Rest;
+        }
+
+        private void Stretch(Link damper)
+        {
+            if (damper == null)
+                return;
+            Link arm = damper.Carrier;
+            Vector3 end = arm.Pivot + arm.Swing * (damper.Target - arm.Pivot);
+            Vector3 rest = damper.Target - damper.Pivot, now = end - damper.Pivot;
+            Quaternion turn = Quaternion.FromToRotation(rest, now);
+            // Express the body-space turn in the damper's parent space.
+            Quaternion toParent = Quaternion.Inverse(damper.Part.parent.rotation) * Shell.rotation;
+            damper.Part.localRotation = toParent * turn * Quaternion.Inverse(toParent) * damper.Rest;
+            Vector3 scale = damper.Scale;
+            scale[damper.Axis] *= now.magnitude / Mathf.Max(.01f, rest.magnitude);
+            damper.Part.localScale = scale;
         }
     }
 }

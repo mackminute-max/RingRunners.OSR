@@ -57,3 +57,15 @@ proxies. Rebuild and re-export into Unity from the repo root:
 
 New FBX files need Read/Write enabled in their import settings (copy an existing `.meta` and give it a new guid):
 `COL_Drive` proxies become drivable mesh colliders. `OffroadKit` loads them by name; Dunehammer places them.
+
+`vanden_v280r.py` builds the Vanden V-280R enclosed racing motorcycle, from Mack's V-280R handoff: a compact
+teardrop body with a set-in smoked canopy and seated rider, 0.36 / 0.37 m wheels on fat crowned tyres
+(0.30 / 0.38 m wide), 1.59 m wheelbase, hub-centre front steering (12 degree rake) and a single-sided rear arm.
+
+    bash tools/blender/run_blender.sh tools/blender/vanden_v280r.py <scratch-dir> --render --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V280R.fbx"
+
+`MotorcycleView` rigs it in game: `Steer_F` (knuckle and fender, carrying `Wheel_F`) turns about the steering
+axis, the wheels spin about their axles and ride at the suspension length, `Susp_F_Arm` / `Susp_R_Arm` swing
+from their chassis pivots and `Susp_F_Damper` / `Susp_R_Damper` turn and stretch to follow the arms. The canopy
+glass is made see-through in game. The script prints front steering clearance (+-30 degrees) and body clearance
+at 58 degrees of lean.
