@@ -424,6 +424,11 @@ namespace BurnWindow
         [SerializeField] private int version;
         [SerializeField] private bool windowed;
         [SerializeField] private bool reducedEffects;
+        // Saves from before this setting keep 8x MSAA, the old fixed smoothing.
+        [SerializeField] private int antiAliasingMode = (int)AntiAliasingMode.Msaa8;
+        // Ground camera: vertical field of view at rest, and how much it widens at speed (index into GroundSpeedFx.Boosts).
+        [SerializeField] private int fieldOfView = GroundSpeedFx.DefaultFieldOfView;
+        [SerializeField] private int speedWidening = GroundSpeedFx.DefaultBoost;
         [SerializeField] private bool adaptiveTriggers = true;
         [SerializeField] private bool flightRumble = true;
         [SerializeField] private float masterVolume = DefaultVolume;
@@ -487,6 +492,21 @@ namespace BurnWindow
 
         internal bool Windowed { get => windowed; set => windowed = value; }
         internal bool ReducedEffects { get => reducedEffects; set => reducedEffects = value; }
+        internal int FieldOfView
+        {
+            get => Mathf.Clamp(fieldOfView, GroundSpeedFx.MinFieldOfView, GroundSpeedFx.MaxFieldOfView);
+            set => fieldOfView = Mathf.Clamp(value, GroundSpeedFx.MinFieldOfView, GroundSpeedFx.MaxFieldOfView);
+        }
+        internal int SpeedWidening
+        {
+            get => Mathf.Clamp(speedWidening, 0, GroundSpeedFx.Boosts.Length - 1);
+            set => speedWidening = Mathf.Clamp(value, 0, GroundSpeedFx.Boosts.Length - 1);
+        }
+        internal AntiAliasingMode AntiAliasing
+        {
+            get => (AntiAliasingMode)Mathf.Clamp(antiAliasingMode, 0, (int)AntiAliasingMode.Taa);
+            set => antiAliasingMode = (int)value;
+        }
         internal bool AdaptiveTriggers { get => adaptiveTriggers; set => adaptiveTriggers = value; }
         internal bool FlightRumble { get => flightRumble; set => flightRumble = value; }
 

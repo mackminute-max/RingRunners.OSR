@@ -13,8 +13,22 @@ namespace BurnWindow
         private bool silent;
         private AudioSource drive, wind;
 
-        internal static float FieldOfView(float speed) => DevPanel.Settings.ReducedEffects ? 67f :
-            Mathf.Lerp(68f, 102f, Mathf.Pow(Mathf.Clamp01(speed / 75f), .75f));
+        // Vertical degrees. The old 68 to 102 degree range stretched cars and track at the bottom and edges of the
+        // screen at speed, so the default is now 60 widening to 72; both are set in Settings.
+        internal const int DefaultFieldOfView = 60;
+        internal const int MinFieldOfView = 50;
+        internal const int MaxFieldOfView = 80;
+        internal const int DefaultBoost = 2;
+        internal static readonly (string Name, float Degrees)[] Boosts =
+            { ("Off", 0f), ("Low", 6f), ("Standard", 12f), ("High", 20f) };
+
+        internal static float FieldOfView(float speed)
+        {
+            ControllerTuning settings = DevPanel.Settings;
+            float rest = settings.FieldOfView;
+            float boost = settings.ReducedEffects ? 0f : Boosts[settings.SpeedWidening].Degrees;
+            return rest + boost * Mathf.Pow(Mathf.Clamp01(speed / 75f), .75f);
+        }
 
         internal static void Show(Camera camera, float speed)
         {
@@ -57,6 +71,8 @@ namespace BurnWindow
 
         private void OnGUI()
         {
+            if (PauseMenu.FreeLookActive)
+                return;
             if (Time.unscaledTime < labelUntil)
                 RetroConsole.DrawText(new Rect(0f, Screen.height * .8f, Screen.width, 40f),
                     "CAMERA  /  " + GroundCamera.Name(GroundCamera.View), 22, RetroConsole.Amber, TextAnchor.MiddleCenter);

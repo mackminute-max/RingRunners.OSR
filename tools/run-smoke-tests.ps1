@@ -32,7 +32,8 @@ $Flags = @(
     "-copper-ridge-smoke", "-copper-ridge-arcade-smoke", "-ringward-dome-smoke", "-kraken-dome-smoke", "-copper-ridge-roll-smoke", "-copper-ridge-bike-smoke",
     "-ground-handling-smoke", "-ground-slide-smoke", "-ground-class-smoke", "-proving-ground-smoke",
     "-vesper-city-smoke", "-vesper-bike-smoke",
-    "-trial-menu-smoke"
+    "-trial-menu-smoke",
+    "-front-end-smoke"
 )
 
 if (-not (Test-Path $Exe)) {
