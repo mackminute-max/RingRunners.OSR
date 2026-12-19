@@ -22,6 +22,11 @@ namespace BurnWindow
         internal bool Offroad { get; private set; }
         // Timing marker stations, when the course places its own (clear of jumps); otherwise spread evenly.
         internal float[] Markers { get; private set; }
+        // Paved circuits: plan points (x, z) where a split gate ends each zone of the lap (plans/split-gates.md).
+        // Gate 0 is always start/finish; each split slides to the nearest clear straight bit of road.
+        internal Vector2[] SplitPoints { get; private set; }
+        // Large lit billboards (Resources/Ground/Billboards) behind the barriers instead of the small kit signs.
+        internal bool LargeBillboards { get; private set; }
 
         private static GroundLayout[] layouts;
         private static GroundLayout[] Layouts => layouts ??= new[] { GrandPrix(), RingwardDome(), Dunehammer() };
@@ -44,6 +49,7 @@ namespace BurnWindow
             {
                 GroundCourse.RingwardDomeIndex => "ringward-dome", GroundCourse.DunehammerIndex => "dunehammer", _ => "kraken-grand-prix"
             };
+            // Records keep their id when the gates move: ghost splits are worked out from the replay at the current gates.
             return $"{course}-{(motorcycle ? "mr12" : "stock")}-{laps}lap-v1";
         }
 
@@ -77,6 +83,8 @@ namespace BurnWindow
             {
                 Index = GroundCourse.RingwardDomeIndex,
                 Name = "Ringward Dome",
+                // One split, halfway down the back straight opposite start/finish.
+                SplitPoints = new Vector2[] { new(-2f * radius, straight * .5f) },
                 Description = "The oval under a pressure dome, floodlit beneath Saturn.",
                 Dome = true,
                 Closed = true,
@@ -104,6 +112,10 @@ namespace BurnWindow
             return new GroundLayout
             {
                 Index = GroundCourse.KrakenIndex,
+                // Zones: the main straight and the north hairpin complex; the technical esses to the far east bend;
+                // the back run and the inner hairpin; the southern sweepers home.
+                SplitPoints = new Vector2[] { new(182, 512), new(555, 180), new(290, 5) },
+                LargeBillboards = true,
                 Name = "Kraken Grand Prix",
                 Description = "Long straight, tight hairpins and a technical middle section, under a pressure dome.",
                 Dome = true,

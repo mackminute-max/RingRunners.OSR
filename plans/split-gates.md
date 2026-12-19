@@ -15,11 +15,28 @@ offroad kit's Gate Checkpoint Arch (`Resources/Ground/Offroad/RR_OFR_Gate_Checkp
 - Offroad: arches clear of jump faces and landings (Dunehammer already places its own via `Layout.Markers`).
 
 ## Size
-- The arch is 18 m between legs at scale 1. On paved circuits scale X so the legs stand on the barrier line
-  (`RoadHalf + 5.2 m` each side), and scale Y/Z by about 1.3 so it reads as a large gate. Legs are solid colliders.
-- Timing planes stay the full road width plus shoulders, so a car on the run-off still crosses them.
+- The arch is 18 m between legs at scale 1. On paved circuits X is scaled so the legs stand 1.5 m behind the
+  barrier line (`RoadHalf + 5.2 m + 1.5 m` each side), and Y/Z by 1.35 so it reads as a large gate (about 12 m
+  tall). Legs are solid colliders.
+- Timing planes span barrier to barrier, so a car on the run-off still crosses them.
 
-## Code notes (to do)
-- `GroundCourse.Markers` is a constant 9 today; make the gate count per layout (`GroundLayout.Markers` stations)
-  and check every user of `GateStations`/`Gates` (rivals, arcade race, HUD splits, verification flags).
-- Remove the timing pylons/signal boxes on paved circuits; light the arch display instead for the active gate.
+## How it works in code (SplitGates.cs)
+- `GroundLayout.SplitPoints`: plan points (x, z) where each zone ends. Gate 0 (start/finish) is station 27 m.
+  The course finds the nearest station to each point, then slides it up to 70 m either way until the arch sits
+  on a straight bit (no more than 4 degrees of turn over 30 m) with no other part of the circuit near its legs.
+  The log line `<track>: split N arch at station S m` shows where each one landed.
+- Gate count is per layout now (`GroundCourse.Markers` is `GateStations.Length`). Offroad courses keep
+  `GroundLayout.Markers`; a paved layout with no split points still gets 9 evenly spread markers.
+- Arches live under a "Split gates" object, not the static-batched venue, so the display on the next gate can
+  light green (`SetGate`). The venue keeps its stands, towers and billboards clear of the arches.
+- Timing planes span barrier to barrier (`Shoulder * 2`). Records keep their ids: ghost splits are worked out
+  from the replay at the current gates, so personal bests survive the change.
+
+## Current tracks
+- Ringward Dome: start/finish at 27 m, split at 1158 m (middle of the back straight) of 1816 m.
+- Kraken Grand Prix: start/finish 27 m, splits at 853 m (after the north hairpins), 1639 m (after the esses),
+  2495 m (after the inner hairpin), of 3113 m.
+
+## Adding a new circuit
+Set `SplitPoints` to the zone ends from the track map (3 to 5 for a road course, one opposite start/finish on
+an oval), build, and check the log lines and the `-dome-shots` split views (`<track>-split-N.bmp`).

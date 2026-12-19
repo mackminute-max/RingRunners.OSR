@@ -13,7 +13,9 @@ namespace BurnWindow
         internal const int DunehammerIndex = 2;
         private const float Runoff = 27f;
         private const int SamplesPerSection = 40;
-        private const int Markers = 9;
+        // Paved circuits without split points and open roads keep the old evenly spread timing markers.
+        private const int EvenMarkers = 9;
+        private int Markers => GateStations.Length;
         private readonly Frame[] frames;
         private readonly float[] distances;
         private readonly Collider asphalt;
@@ -22,9 +24,13 @@ namespace BurnWindow
         private readonly MeshRenderer[][] signals;
         private readonly Material signalOff, signalOn;
         private int lit = -1;
-        internal readonly float[] GateStations = new float[Markers];
-        internal readonly RaceGate[] Gates = new RaceGate[Markers];
+        internal readonly float[] GateStations;
+        internal readonly RaceGate[] Gates;
         internal float Length => distances[^1];
+        private RoadSurface surface;
+        internal RoadSurface Surface => surface;
+        // The road's height off its frame at a station and offset (0 off the paved road, and on offroad courses).
+        internal float Lift(float station, float offset) => surface?.Lift(station, offset) ?? 0f;
         internal Camera Camera { get; }
         internal GroundLayout Layout { get; }
         internal bool Closed => Layout.Closed;
@@ -32,6 +38,7 @@ namespace BurnWindow
         internal float RoadHalf => Layout.RoadHalf;
         internal float MissRadius => Closed ? 40f : float.PositiveInfinity;
         private float Shoulder => Layout.RoadHalf + 5.2f;
+        internal float ShoulderEdge => Shoulder;
 
         internal readonly struct Frame
         {
@@ -87,6 +94,10 @@ namespace BurnWindow
             signalOn = Material(new Color(.36f, 1f, .61f));
             signalOn.EnableKeyword("_EMISSION");
             signalOn.SetColor("_EmissionColor", new Color(.38f, 1f, .61f) * .85f);
+            int markerCount = Layout.Offroad ? Layout.Markers.Length :
+                Layout.SplitPoints != null ? Layout.SplitPoints.Length + 1 : EvenMarkers;
+            GateStations = new float[markerCount];
+            Gates = new RaceGate[markerCount];
             if (Layout.Offroad)
             {
                 // Dunehammer: generated terrain and the offroad kit instead of a paved road (DunehammerCourse.cs).
@@ -105,7 +116,6 @@ namespace BurnWindow
             }
 
             bool dome = Layout.Dome;
-            var road = dome ? Textured("VesperAsphalt", new Color(.105f, .108f, .115f)) : Material(new Color(.115f, .149f, .15f));
             var gravel = dome ? Textured("VesperConcrete", new Color(.47f, .43f, .40f), 4f) : Material(new Color(.46f, .276f, .19f));
             var soil = dome ? Textured("VesperConcrete", new Color(.40f, .34f, .30f), 11f) : Material(new Color(.48f, .294f, .203f));
             var paint = dome ? Glow(new Color(.96f, .93f, .86f), 1.6f) : Material(new Color(.87f, .83f, .64f));
@@ -113,7 +123,10 @@ namespace BurnWindow
             var steel = Material(new Color(.18f, .245f, .233f));
             var concrete = Material(new Color(.57f, .47f, .37f));
 
-            asphalt = Strip(root, "Banked asphalt", -RoadHalf, RoadHalf, 0f, 0f, road, true);
+            // The road is a heightmapped ribbon with laid rubber and repairs (RoadSurface.cs); everything laid along the
+            // road (shoulders, lines, rails) follows its height through Lift.
+            surface = new RoadSurface(this);
+            asphalt = surface.Build(root, dome ? new Color(.15f, .152f, .16f) : new Color(.15f, .17f, .17f));
             leftShoulder = Strip(root, "Left gravel shoulder", -Shoulder, -RoadHalf, 0f, 0f, gravel, true);
             rightShoulder = Strip(root, "Right gravel shoulder", RoadHalf, Shoulder, 0f, 0f, gravel, true);
             // Circuits sit on flat ground; only the mountain road needs embankments.
@@ -145,31 +158,14 @@ namespace BurnWindow
                     Strip(root, "Guardrail reflective cap", rail - .09f, rail + .09f, 1f, 1f, amber, false);
             }
 
+            // Timing: start/finish plus the split gates (plans/split-gates.md), placed before the venue so that the
+            // venue keeps its props clear of the arches.
+            PlaceTiming();
             if (dome)
                 BuildDome(root);
             else
                 AddMarkings(root, paint, amber, steel, concrete);
-
-            signals = new MeshRenderer[Markers][];
-            for (int i = 0; i < Markers; i++)
-            {
-                bool line = i == 0 || (!Closed && i == Markers - 1);
-                // A circuit's first marker is its start and finish line, and the rest are spread around the lap.
-                float station = Closed ? 27f + Length * i / Markers : Mathf.Lerp(27f, Length - 53f, i / (float)(Markers - 1));
-                GateStations[i] = station;
-                Frame frame = Sample(station);
-                Gates[i] = new RaceGate(frame.At(0f, 1.25f), frame.Forward, RoadHalf * 2f + 1.1f, 5.5f, frame.Up);
-                signals[i] = new MeshRenderer[2];
-                for (int side = 0; side < 2; side++)
-                {
-                    float offset = (side == 0 ? -1f : 1f) * (RoadHalf + 1.3f);
-                    Box(root, "Timing pylon", frame.At(offset, 1.05f), new Vector3(.53f, 2.1f, .53f), frame.Rotation, steel, true);
-                    signals[i][side] = Box(root, "Timing signal", frame.At(offset, 2.27f), new Vector3(.72f, .32f, .58f),
-                        frame.Rotation, signalOff).GetComponent<MeshRenderer>();
-                }
-                if (line)
-                    Box(root, "Timing stripe", frame.At(0f, .023f), new Vector3(RoadHalf * 2f, .028f, .54f), frame.Rotation, paint);
-            }
+            signals = BuildSplitGates(root, steel);
 
             if (dome)
             {
@@ -278,8 +274,10 @@ namespace BurnWindow
                 Frame frame = frames[i];
                 bool wall = left == right;
                 Vector3 heightAxis = wall ? Vector3.up : frame.Up;
-                vertices[i * 2] = dropLeft ? TerrainEdge(frame, left) : frame.At(left) + heightAxis * low;
-                vertices[i * 2 + 1] = dropRight ? TerrainEdge(frame, right) : frame.At(right) + heightAxis * high;
+                vertices[i * 2] = dropLeft ? TerrainEdge(frame, left) :
+                    frame.At(left) + heightAxis * low + frame.Up * Lift(distances[i], left);
+                vertices[i * 2 + 1] = dropRight ? TerrainEdge(frame, right) :
+                    frame.At(right) + heightAxis * high + frame.Up * Lift(distances[i], right);
                 if (i == frames.Length - 1)
                     continue;
                 int v = i * 2;

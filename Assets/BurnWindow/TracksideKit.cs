@@ -11,7 +11,8 @@ namespace BurnWindow
         public static readonly string[] Names =
         {
             "Barrier_Straight", "Barrier_Curve30", "Kerb_Straight", "Kerb_Curve30", "Gate_Standard", "CatchFence",
-            "ImpactStack", "PitGarage", "Signage", "LightTower", "Grandstand", "Grandstand_Roof", "DomePylon"
+            "ImpactStack", "PitGarage", "Signage", "LightTower", "Grandstand", "Grandstand_Roof", "DomePylon",
+            "Billboard_Large", "Billboard_Wide", "Road_Patch_A", "Road_Patch_B", "Road_Sealant", "Drain_Grate"
         };
 
         private readonly Dictionary<string, GameObject> prefabs = new();
