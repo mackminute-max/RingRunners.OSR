@@ -4,7 +4,7 @@ namespace BurnWindow
 {
     // The Vanden V-280R enclosed racing motorcycle, tuned as an arcade machine: the suspension and tyre contacts
     // are physical (it rides the road, leans and pitches for real), but the stick asks directly for a line and the
-    // bike's active balancing and steering deliver it, up to about 2 g at speed, with a very tight turn at low
+    // bike's active balancing and steering deliver it, turning at 30-45 degrees a second even flat out, with a very tight turn at low
     // speed. Leaning follows the cornering force, so the bike banks as hard as it turns.
     internal sealed class MotorcycleDriving : IGroundVehicle
     {
@@ -28,10 +28,10 @@ namespace BurnWindow
         private const float AeroUpright = .27f, AeroTucked = .195f;
         // Cornering: lateral acceleration (m/s^2) full stick asks for at low and high speed, and the tightest
         // line at walking pace (1/m).
-        private const float LowSpeedLateral = 17f, HighSpeedLateral = 24f;
+        private const float LowSpeedLateral = 18f, HighSpeedLateral = 46f;
         private const float TightestCurvature = .26f;
         private const float MaxLean = 62f;
-        private const float StickExponent = 1.12f;
+        private const float StickExponent = 1f;
         // Gear display only: the drive is electric, but the HUD and sound step through six bands (m/s).
         private static readonly float[] GearTop = { 22f, 37f, 52f, 66f, 80f, 999f };
 
@@ -117,7 +117,7 @@ namespace BurnWindow
         // The tightest line full stick asks for at this speed (1/m).
         internal static float MaxCurvature(float speed)
         {
-            float lateral = Mathf.Lerp(LowSpeedLateral, HighSpeedLateral, Mathf.InverseLerp(8f, 40f, speed));
+            float lateral = Mathf.Lerp(LowSpeedLateral, HighSpeedLateral, Mathf.InverseLerp(10f, 75f, speed));
             return Mathf.Min(TightestCurvature, lateral / Mathf.Max(1f, speed * speed));
         }
 
@@ -190,17 +190,17 @@ namespace BurnWindow
 
             float response = tuning.Get(GroundChannel.Response);
             float gripScale = tuning.Get(GroundChannel.Grip);
-            // Road grip in g: Copper Ridge asphalt (1.37) gives about 2.6 g, gravel much less.
-            float grip = 1.9f * surface * gripScale;
+            // Arcade grip in g: Copper Ridge asphalt (1.37) gives about 4 g, gravel much less.
+            float grip = 3.5f * surface * gripScale;
 
             // Line: the stick asks for a curvature; the lateral acceleration it implies is rate limited so
-            // the bike flicks from full lean one way to the other in about a quarter of a second.
+            // the bike flicks from full lean one way to the other in well under a quarter of a second.
             float command = Mathf.Sign(input.Steer) * Mathf.Pow(Mathf.Abs(input.Steer), StickExponent);
             float strength = tuning.MotorcycleTurnStrength(speed);
             float boost = input.Handbrake ? Mathf.Lerp(1.35f, 1f, Mathf.InverseLerp(10f, 30f, speed)) : 1f;
             float wanted = command * MaxCurvature(speed) * strength * boost * Mathf.Max(speed * speed, 1f);
             wanted = Mathf.Clamp(wanted, -grip * 9.81f, grip * 9.81f);
-            lateralCommand = Mathf.MoveTowards(lateralCommand, wanted, dt * 160f * response);
+            lateralCommand = Mathf.MoveTowards(lateralCommand, wanted, dt * 320f * response);
             curvature = lateralCommand / Mathf.Max(speed * speed, 1f);
 
             // Lean: bank into the asked-for acceleration (relative to the road, so banking adds to it), and
@@ -231,7 +231,7 @@ namespace BurnWindow
             float yawRate = Vector3.Dot(Body.angularVelocity, Vector3.up);
             float targetYaw = curvature * along;
             if (Contacts > 0)
-                Body.AddTorque(Vector3.up * Mathf.Clamp((targetYaw - yawRate) * 930f, -2600f, 2600f) * grounded);
+                Body.AddTorque(Vector3.up * Mathf.Clamp((targetYaw - yawRate) * 1100f, -4500f, 4500f) * grounded);
 
             // Tyres: lateral force bends the path onto the heading (centripetal plus slip correction); drive and
             // brakes take the grip that is left.
@@ -263,7 +263,7 @@ namespace BurnWindow
                 Vector3 below = centre - roadNormal * Vector3.Dot(centre - contact, roadNormal);
                 // Lateral force low (it balances the lean); drive and brakes close to the centre of mass, so the
                 // chassis squats and dives a little but never wheelies or stoppies over.
-                Body.AddForceAtPosition(side * lateral * grounded, Vector3.Lerp(below, centre, .3f));
+                Body.AddForceAtPosition(side * lateral * grounded, Vector3.Lerp(below, centre, .8f));
                 Body.AddForceAtPosition(ahead * longitudinal * grounded, Vector3.Lerp(below, centre, .85f));
             }
 

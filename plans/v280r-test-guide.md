@@ -7,8 +7,10 @@ Pick it with **Vehicle: Motorcycle** in Quick Race, Time Trial, Free Roam or the
 - **Model**: compact teardrop body, smoked see-through canopy with the rider inside, fat round racing tyres,
   hub-centre front steering. The front wheel and fender steer, both wheels spin, and the swingarms and dampers
   move with the suspension.
-- **Handling**: the stick now asks for a line and the bike delivers it. It leans as hard as it turns (up to about
-  62 degrees), flicks from one side to the other in about a quarter of a second, and corners at about 2 g at speed.
+- **Handling** (second pass, after Mack's playtest): the stick asks for a line and the bike delivers it at once.
+  It reaches 90% of its turn rate in about 0.12 s, turns at about 43 degrees a second at 110 km/h and 31 degrees a
+  second at 250 km/h (the first pass managed about 17 there), and leans deep into the turn (55-60 degrees, up to
+  about 66 on banking). Cornering grip is arcade: up to about 4 g.
   No more sim-style low sides from sliding: only a hard, square wall hit puts the rider down.
 - **Speed**: electric drive, 0-100 km/h in 2.4 s, 0-200 in 5.1 s, 337 km/h flat out when tucked (about 305
   upright). It stops from 160 km/h in about 57 m without lifting the rear.
@@ -23,7 +25,8 @@ Pick it with **Vehicle: Motorcycle** in Quick Race, Time Trial, Free Roam or the
 
 ## Things to check
 1. **Kraken Grand Prix, Time Trial, motorcycle.** Take the hairpins at speed: the AI rider carries about
-   100-110 km/h through the four tightest corners and laps in 62.8 s (the V-720R car does 65.4 s, the old bike 136 s).
+   115-130 km/h through the four tightest corners and laps in 57.4 s (first pass 62.8 s, the V-720R car 65.4 s,
+   the V-990X 59.3 s, the old bike 136 s).
 2. **Slalom feel.** On any straight, weave left and right at 40-80 km/h: the bike should flick quickly and hold
    a tight line without wobbling.
 3. **High-speed sweepers** on Ringward Dome's banking: the bike should lean into the bank and hold the line flat out.

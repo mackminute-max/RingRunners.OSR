@@ -539,8 +539,8 @@ namespace BurnWindow
             bool arcadeCar = vehicle is GroundDriving { Arcade: true };
             // Less gravity means less grip to plan with.
             float weight = Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, arcadeCar ? .5f : 1f);
-            // The V-280R plans with most of the ~2.2 g it can corner at and the 16 m/s^2 it can stop at.
-            float cornering = (riding ? 21f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
+            // The V-280R plans with most of the 2-4 g it can corner at and the 16 m/s^2 it can stop at.
+            float cornering = (riding ? 31f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
             float braking = (riding ? 12.5f : arcadeCar ? 12f : 6.8f) * skill * weight;
             // A Racing class car corners and stops harder than the Club the numbers above were set for.
             if (arcadeCar && vehicle is GroundDriving planned)
