@@ -125,8 +125,8 @@ namespace BurnWindow
             raceRoot = new GameObject("Rival pace race");
             raceRoot.transform.SetParent(root, false);
             course = new GroundCourse(raceRoot.transform, current.Layout);
-            // Dunehammer races at its own offroad gravity, as in the game.
-            GroundSession.ApplyGravity(course.IsOffroad ? GroundCourse.OffroadGravityIndex : GroundSession.EarthGravity);
+            // Every course races at Earth gravity, as in the game by default.
+            GroundSession.ApplyGravity(GroundSession.EarthGravity);
             int laps = course.Closed ? current.Laps : 1;
             traffic = new RivalTraffic[Field.Length + 1];
             field = new GroundRival[Field.Length];

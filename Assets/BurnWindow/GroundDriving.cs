@@ -856,6 +856,10 @@ namespace BurnWindow
 
         // How far the drawn tyre sinks into the ground at its worst point (metres): checked over its lower arc and
         // across its width, independently of how the drawn position was found. For the clipping checks.
+        internal bool WheelGrounded(int index) => wheels[index].Load > 0f;
+        // The collider the deepest WheelSink sample found, for the test reports.
+        internal string SinkCollider { get; private set; } = "";
+
         internal float WheelSink(int index)
         {
             Wheel wheel = wheels[index];
@@ -873,7 +877,14 @@ namespace BurnWindow
                     int count = Physics.RaycastNonAlloc(origin, -up, hits, 2f * radius + .6f, ~0, QueryTriggerInteraction.Ignore);
                     for (int i = 0; i < count; i++)
                         if (course.IsSurface(hits[i].collider))
-                            worst = Mathf.Max(worst, radius * Mathf.Cos(angle) - (hits[i].distance - radius - .3f));
+                        {
+                            float deep = radius * Mathf.Cos(angle) - (hits[i].distance - radius - .3f);
+                            if (deep > worst)
+                            {
+                                worst = deep;
+                                SinkCollider = hits[i].collider.name;
+                            }
+                        }
                 }
             }
             return worst;

@@ -12,7 +12,7 @@ a methane ford, a canyon, a hairpin, the gully jump, the whoops and the kicker b
 4. Sky: **Day** (amber haze, low sun) or **Night** (Saturnshine, headlight, lit paddock and gates).
 5. Solo time trial or Arcade race.
 
-Dunehammer runs at the Offroad balance gravity (7 m/s²) unless you picked a different gravity in the Racing Hub.
+Dunehammer runs at the Ground gravity setting like the other circuits (Earth, 9.81 m/s², by default).
 
 ## What to look at
 
@@ -20,12 +20,14 @@ Dunehammer runs at the Offroad balance gravity (7 m/s²) unless you picked a dif
   with banked berms on the fast corners, a packed darker racing line, and loose gravel at the edges.
 - **Surfaces**: dirt (default), gravel in the switchbacks and after the hairpin (looser), the ice pan (very slippery,
   long braking), the ford (slush, drag, splash). The tyres leave tracks that fade, and the line darkens as you lap.
-- **Jumps**: the gully jump (about 2.0 km) wants about 29 m/s (105 km/h) to clear the ditch; slower and you drop
-  in and climb out. The kicker before the line is small. The car levels itself a little in the air.
+- **Jumps**: the gully jump (about 2.0 km) is a tabletop: at about 29 m/s (105 km/h) you clear the table and land
+  on its down slope; slower and you land on the flat top. The kicker before the line is small. The car levels itself a little in the air.
 - **Suspension**: on the V-740R, chase cam or free look: the arms swing, the damper rod slides into its body and the
   spring compresses, front and rear, on landings, whoops and berms.
 - **Wheels**: no tyre should sink into banks, berms, crests or kerbs on any car (this was a reported bug).
 - **Fog and haze**: amber ground fog pools in the basin, the ford and the gully; it is darker and bluer at night.
+- **Route marking**: an arch over every checkpoint, and marker posts along both edges all the way round (closer on
+  the outside of bends and on the ice pan).
 - **Kit**: start and checkpoint arches, timing posts, marker posts (knock them over), bales, ramps, cliffs, boulders,
   paddock habs and beacon masts, all from the Blender offroad kit.
 

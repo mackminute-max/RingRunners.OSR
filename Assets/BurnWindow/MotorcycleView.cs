@@ -59,6 +59,9 @@ namespace BurnWindow
             rig.SteerRest = steer.localRotation;
             rig.SteerAxis = rig.FrontHub.InverseTransformDirection(shell.TransformDirection(SteeringAxis)).normalized;
             rig.RearHub = Hub(shell, rearWheel, "Rear hub");
+            // The rear wheel hangs from its hub, which rides the swingarm's arc (it was left on the body, so it
+            // never moved with the suspension).
+            rearWheel.SetParent(rig.RearHub, true);
             rig.FrontWheel = frontWheel;
             rig.RearWheel = rearWheel;
             rig.FrontWheelRest = frontWheel.localRotation;
@@ -176,6 +179,7 @@ namespace BurnWindow
 
         internal static void Draw(MotorcycleDriving bike, Transform[] hubs)
         {
+            bike.PrepareDraw();
             if (bike.Body.TryGetComponent(out MotorcycleRig rig))
             {
                 rig.Draw(bike);
@@ -337,12 +341,16 @@ namespace BurnWindow
                 rearRest = RearHub.localPosition;
                 started = true;
             }
-            // Hubs ride at the suspension length, kept inside the model's travel.
+            // Hubs ride at the suspension length. They may droop a little past the model's rest and rise through
+            // the whole travel, so a hard landing or braking never draws a tyre into the road.
+            Shell.localPosition = Shell.parent.InverseTransformDirection(Vector3.down * bike.ShellSink);
             float mount = MotorcycleDriving.MountY;
             FrontHub.localPosition = new Vector3(frontRest.x,
-                Mathf.Clamp(mount - bike.FrontDrop, frontRest.y - .08f, frontRest.y + .09f), frontRest.z);
+                Mathf.Clamp(mount - bike.FrontDrop, frontRest.y - .08f, frontRest.y + .42f), frontRest.z);
             RearHub.localPosition = new Vector3(rearRest.x,
-                Mathf.Clamp(mount - bike.RearDrop, rearRest.y - .08f, rearRest.y + .09f), rearRest.z);
+                Mathf.Clamp(mount - bike.RearDrop, rearRest.y - .08f, rearRest.y + .42f), rearRest.z);
+            // The rear wheel rides on the swingarm, so its hub follows the arm's arc rather than a straight line.
+            OnArc(RearArm, RearHub);
             Steer.localRotation = Quaternion.AngleAxis(bike.SteerAngle, SteerAxis) * SteerRest;
             FrontWheel.localRotation = Quaternion.AngleAxis(bike.FrontSpin, FrontSpinAxis) * FrontWheelRest;
             RearWheel.localRotation = Quaternion.AngleAxis(bike.RearSpin, RearSpinAxis) * RearWheelRest;
@@ -350,6 +358,18 @@ namespace BurnWindow
             Swing(RearArm);
             Stretch(FrontDamper);
             Stretch(RearDamper);
+        }
+
+        private static void OnArc(Link arm, Transform hub)
+        {
+            if (arm == null)
+                return;
+            Vector3 rest = arm.Target - arm.Pivot, at = hub.localPosition;
+            float length = new Vector2(rest.y, rest.z).magnitude;
+            float rise = Mathf.Clamp(at.y - arm.Pivot.y, -.95f * length, .95f * length);
+            at.y = arm.Pivot.y + rise;
+            at.z = arm.Pivot.z + Mathf.Sign(rest.z) * Mathf.Sqrt(length * length - rise * rise);
+            hub.localPosition = at;
         }
 
         private void Swing(Link arm)

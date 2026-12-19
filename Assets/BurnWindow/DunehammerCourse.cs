@@ -8,7 +8,6 @@ namespace BurnWindow
     // kit from tools/blender/rr_offroad_kit.py and some of the trackside kit, under Titan's amber haze, by day or night.
     internal sealed partial class GroundCourse
     {
-        private const int OffroadGravity = 3;   // GroundSession: "Offroad balance", 7 m/s^2
         private DunehammerTerrain offroadTerrain;
         private TerrainCollider terrainCollider;
         private readonly Dictionary<Collider, SurfaceKind> drivable = new();
@@ -20,7 +19,6 @@ namespace BurnWindow
         internal int MissingOffroadAssets { get; private set; }
         internal Terrain OffroadTerrain { get; private set; }
         internal DunehammerTerrain DuneGround => offroadTerrain;
-        internal static int OffroadGravityIndex => OffroadGravity;
 
         public SurfaceSample SurfaceAt(Collider collider, Vector3 point)
         {
@@ -67,7 +65,8 @@ namespace BurnWindow
             return centreGrip[Mathf.Clamp(index >= 0 ? index : ~index, 0, centreGrip.Length - 1)];
         }
 
-        // The speed a careful driver arrives at: the gully jump is sized for 29 m/s, and the ford drags.
+        // The speed a careful driver arrives at: the gully jump is sized for 29 m/s, the ford drags, and the ice pan
+        // ends in a bend.
         internal float AdvisedSpeed(float station)
         {
             if (!IsOffroad)
@@ -81,6 +80,9 @@ namespace BurnWindow
                 return 31f;
             if (Mathf.Abs(station - DunehammerTerrain.FordStation) < 18f)
                 return 24f;
+            // Off the ice into the canyon bend: scrub the speed while still on the ice.
+            if (station > DunehammerTerrain.IcePanEnd - 45f && station < DunehammerTerrain.IcePanEnd + 20f)
+                return 22f;
             // Over the Hammer crest without flying too far.
             if (station > DunehammerTerrain.CrestStation - 14f && station < DunehammerTerrain.CrestStation + 3f)
                 return 36f;
@@ -459,11 +461,10 @@ namespace BurnWindow
                 return placed;
             }
 
-            // Timing: a pair of lamp posts at every marker; arches over the start and three sector checkpoints.
+            // Timing: a pair of lamp posts and an arch at every checkpoint (Mack: arch gates for all the gates).
             var signalOffMaterial = signalOff;
             var result = new MeshRenderer[Markers][];
             var steel = Material(new Color(.16f, .17f, .19f));
-            int[] arches = { 0, 3, 5, 7 };
             for (int i = 0; i < Markers; i++)
             {
                 Frame frame = Sample(GateStations[i]);
@@ -476,7 +477,6 @@ namespace BurnWindow
                     result[i][side] = Box(venue, "Timing signal", at + Vector3.up * 2f, new Vector3(.5f, .3f, .5f),
                         Quaternion.LookRotation(Level(frame.Forward)), signalOffMaterial).GetComponent<MeshRenderer>();
                 }
-                if (System.Array.IndexOf(arches, i) >= 0)
                 {
                     Vector3 l = GroundPoint(frame.At(-8.9f)), r = GroundPoint(frame.At(8.9f));
                     Vector3 at = frame.Center;
@@ -511,20 +511,23 @@ namespace BurnWindow
                 taken.Add((entry.At(0f, 0f) + entry.Forward * run * .5f, run));
             }
 
-            // Marker posts on the outside of the bends, and both sides through the ice pan and the whoops.
+            // The route is edged all the way round: marker posts on both sides every 22 m, closer (11 m) on the
+            // outside of the bends and through the ice pan, where the edge is hard to read. Jump faces stay clear.
             for (float s = 10f; s < Length - 5f; s += 11f)
             {
                 float turn = Vector3.SignedAngle(Sample(s - 20f).Forward, Sample(s + 20f).Forward, Vector3.up);
                 bool pan = s > DunehammerTerrain.IcePanStart && s < DunehammerTerrain.IcePanEnd;
-                bool whoops = s > DunehammerTerrain.WhoopsStart && s < DunehammerTerrain.WhoopsEnd;
-                bool jump = Mathf.Abs(s - DunehammerTerrain.GullyLip) < 90f || Mathf.Abs(s - DunehammerTerrain.KickerLip) < 30f;
-                if (jump || (Mathf.Abs(turn) < 25f && !pan && !whoops) || (whoops && Mathf.Repeat(s, 22f) > 11f))
+                bool bend = Mathf.Abs(turn) >= 20f;
+                bool even = Mathf.Repeat(s - 10f, 22f) < 11f;
+                bool jump = (s > DunehammerTerrain.GullyLip - 15f && s < DunehammerTerrain.GullyLip + 75f) ||
+                    Mathf.Abs(s - DunehammerTerrain.KickerLip) < 12f;
+                if (jump)
                     continue;
                 Frame frame = Sample(s);
                 foreach (int side in new[] { -1, 1 })
                 {
                     bool outside = side == (turn > 0f ? -1 : 1);
-                    if (!outside && !pan && !whoops)
+                    if (!even && !pan && !(bend && outside))
                         continue;
                     Vector3 at = frame.At(side * (RoadHalf + 1.4f));
                     if (!Free(at, 1f))
