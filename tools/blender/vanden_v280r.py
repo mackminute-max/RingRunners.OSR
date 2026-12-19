@@ -571,9 +571,8 @@ def eye(mesh,p):
 def leading_arm(arm):
     # Arch around the swept tyre shoulder, keeping the lower flange
     # inside the lean envelope. The slot follows the centre of the arch.
-    spine = [(.680,.270,.542),(.652,.294,.564),(.595,.302,.569),
-             (.510,.313,.590),(.403,.267,.527),(.308,.203,.417),
-             (.285,.195,.409)]
+    spine = [(.680,.270,.542),(.652,.294,.564),(.612,.302,.558),
+             (.565,.297,.525),(.510,.282,.516),(.450,.236,.462),(.415,.219,.448)]
 
     def place(y,h,d):
         x,z = station_at(spine,y)
@@ -584,16 +583,15 @@ def leading_arm(arm):
             return math.copysign(abs(x)**.53,x)
         return [(y+w*power(cos(t)),h*power(sin(t))) for t in angles(40)]
 
-    machined_plate(arm,rounded(.481,.186,.069),rounded(.487,.110,.027),
+    machined_plate(arm,rounded(.545,.122,.063),rounded(.548,.073,.023),
                     place,.035)
     beam(arm,1,[(.628,.570,.299,.033,.060),(.652,.564,.294,.033,.055),
                 (.718,.488,.239,.033,.066),(BASE,.36,.140,.037,.071)],'Gunmetal')
 
     # Steering relay on the opposite side. The outboard ball belongs to
     # Steer_F, the inboard eye and turnbuckle belong to the arm.
-    beam(arm,-1,[(.304,.417,.205,.039,.075),(.407,.504,.254,.042,.079),
+    beam(arm,-1,[(.450,.462,.236,.035,.055),(.477,.504,.254,.042,.064),
                  (.504,.572,.294,.038,.068),(.568,.574,.299,.035,.058)],'Gunmetal')
-    boss(arm,-1,.308,.417,.153,.219,.058)
     boss(arm,-1,.568,.618,.262,.338,.047)
     start,end = Vector((-.333,.568,.618)),Vector((-.235,.707,.554))
     eye(arm,start)
@@ -602,8 +600,8 @@ def leading_arm(arm):
     for f in (.20,.65):
         arm.rod(start.lerp(end,f),start.lerp(end,f+.08),.029,'Titanium',6)
     # Exposed pushrod between the chassis pickup and relay.
-    base = Vector((-.291,.331,.584))
-    boss(arm,-1,.331,.584,.175,.310,.042)
+    base = Vector((-.322,.395,.615))
+    boss(arm,-1,base.y,base.z,.296,.345,.032)
     arm.rod(base,start,.018,'Titanium',14)
     arm.rod(base.lerp(start,.32),base.lerp(start,.61),.024,'Gunmetal',10)
 
@@ -624,24 +622,43 @@ def beam(mesh,s,path,mat):
     mesh.loft(rows,lambda i,j: 'Titanium' if j in (2,4) else mat)
 
 
+def suspension_mounts(body):
+    # Fixed lugs belong to Body so they stay seated when the arms swing.
+    # Tie the pivot pins back into the sloping wheel-well skins.
+    for s in (-1,1):
+        body.rod((s*.218,.450,.462),(s*.218,.392,.567),.027,'Gunmetal',8)
+        body.rod((s*.218,.450,.462),(s*.218,.414,.528),.030,'Titanium',8)
+    body.rod((-.192,-.480,.451),(-.192,-.408,.536),.037,'Gunmetal',8)
+    body.rod((-.230,-.543,.593),(-.195,-.466,.655),.031,'Gunmetal',8)
+    # Octagonal flank plates with a projecting pin seat and two fasteners.
+    for s,y,z in [(1,.377,.670),(-1,.395,.615)]:
+        body.rod((s*.236,y,z),(s*.286,y,z),.052,'Gunmetal',8)
+        body.rod((s*.285,y,z),(s*.305,y,z),.031,'Titanium',12)
+        for dy in (-.041,.041):
+            body.rod((s*.285,y+dy,z),(s*.292,y+dy,z),.007,'Titanium',6)
+
+
 def suspension(front):
     s = 1 if front else -1
     y,r,_ = AXLES['F' if front else 'R']
-    pivot = Vector((s*.194,s*.308,.417))
+    pivot = Vector((.236,.450,.462) if front else (-.231,-.480,.451))
     arm = Panels()
     if front:
         leading_arm(arm)
-        upper,lower = (.195,.324,.636),(.291,.612,.633)
+        upper,lower = (.338,.377,.670),(.302,.612,.633)
         boss(arm,1,.612,.633,.261,.343,.040)
     else:
-        path = [(-.308,.417,.209,.036,.082),(-.425,.468,.225,.044,.090),
+        path = [(pivot.y,pivot.z,-pivot.x,.036,.066),
                 (-.552,.517,.240,.034,.067),(-.638,.485,.225,.035,.071),
                 (-.738,.403,.176,.041,.080),(-BASE,.37,.142,.038,.074)]
-        upper,lower = (-.20,-.397,.591),(-.262,-.593,.548)
-        beam(arm,s,[(-.411,.476,.270,.005,.014),(-.444,.481,.273,.005,.031),
+        upper,lower = (-.250,-.543,.593),(-.222,-.706,.491)
+        boss(arm,s,lower[1],lower[2],.181,.260,.032)
+        beam(arm,s,[(-.480,.466,.263,.005,.014),(-.520,.493,.270,.005,.026),
                     (-.579,.506,.273,.005,.030),(-.614,.472,.270,.005,.014)],'Vent')
         beam(arm,s,path,'Gunmetal')
-    boss(arm,s,s*.308,.417,.132,.213,.071)
+    boss(arm,s,pivot.y,pivot.z,.168,.253,.046)
+    if front:
+        boss(arm,-1,pivot.y,pivot.z,.168,.253,.046)
     boss(arm,s,y,r,.041,.178,.073)
     damper = Panels()
     a,b = Vector(upper),Vector(lower)
@@ -651,19 +668,19 @@ def suspension(front):
     for p in (a,b):
         damper.rod(p-u*.042,p+u*.042,.030,'Gunmetal',12)
     if front:
-        boss(damper,1,a.y,a.z,.155,.257,.041)
+        boss(damper,1,a.y,a.z,.300,.378,.035)
         for f in (.065,.205,.745,.90):
-            damper.rod(a+d*f,a+d*(f+.032),.046,'Gunmetal',16)
+            damper.rod(a+d*f,a+d*(f+.032),.039,'Gunmetal',16)
     damper.rod(a,a+d*.65,.032,'Gunmetal',16)
     damper.rod(a+d*.64,b,.020,'Titanium',12)
     for f in (.11,.84):
-        damper.rod(a+d*f,a+d*(f+.055),.060,'Titanium',16)
+        damper.rod(a+d*f,a+d*(f+.055),.048,'Titanium',16)
     coils = []
     for i in range(85):
         t = i/84
         radial = u*cos(12*pi*t)+v*sin(12*pi*t)
-        p = a+d*(.165+.675*t)+radial*.049
-        coils.append([p+.010*(radial*cos(k)+d.normalized()*sin(k)) for k in angles(8)])
+        p = a+d*(.165+.675*t)+radial*.041
+        coils.append([p+.008*(radial*cos(k)+d.normalized()*sin(k)) for k in angles(8)])
     damper.loft(coils,'Gold')
     return [('Arm',pivot,arm),('Damper',a,damper)]
 
@@ -878,6 +895,7 @@ def build():
     skin, bubble = Panels(), Panels()
     shell(skin,bubble)
     add('Rider',cockpit(skin),HIP,angle=65)
+    suspension_mounts(skin)
     body = add('Body',skin,ROAD)
     add('Canopy',bubble,ROAD,angle=65)
     match_livery_normals(add('Livery',graphics(skin),ROAD),body)
@@ -912,6 +930,27 @@ def dimensions(objects):
             yield f"{obj.name} radius {r:.4f} m, tyre width {2*w:.4f} m"
     yield f"Wheelbase: {(hubs[0]-hubs[1]).length:.4f} m"
     yield f"Steer_F design axis: {tuple(round(x,6) for x in AXIS)}"
+
+
+def check_suspension_outside(objects):
+    # Conservative full beam up to the crown, including the open cockpit.
+    tolerance = .002
+    worst, culprit = 0.0, None
+    for obj in objects:
+        if not obj.name.startswith(('Susp_F_', 'Susp_R_')):
+            continue
+        for x,y,z in points(obj):
+            if SECTIONS[-1][0] <= y <= SECTIONS[0][0]:
+                w,b,_,t = station_at(SECTIONS,y)
+                if b < z < t and w-abs(x) > worst:
+                    worst = w-abs(x)
+                    culprit = f'{obj.name} at ({x:.4f}, {y:.4f}, {z:.4f})'
+    result = f'Suspension worst lateral intrusion: {worst*1000:.2f} mm (limit {tolerance*1000:.1f} mm)'
+    if culprit:
+        result += ' ' + culprit
+    if worst > tolerance:
+        raise ValueError(result)
+    yield result + ' PASS'
 
 
 def check_front_clearance(objects):
@@ -998,6 +1037,7 @@ def report(objects):
     clearance = helmet_clearance(objects)
     yield (f"Helmet-to-canopy clearance: at least {clearance*1000:.1f} mm "
            + ("PASS" if clearance>=.025 else "BELOW 25 mm"))
+    yield from check_suspension_outside(objects)
     yield from check_front_clearance(objects)
     yield from lean_clearance(objects)
     total = 0
