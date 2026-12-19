@@ -17,10 +17,18 @@ namespace BurnWindow
         internal const int HoteiRingIndex = 5;
         internal const int XanaduTraverseIndex = 6;
         internal const int BeletCrossingIndex = 7;
+        // The traced Grand Prix circuits: two domed, two roofed halls, two tunnels.
+        internal const int LigeiaStrandIndex = 8;
+        internal const int PungaRingIndex = 9;
+        internal const int XanaduHallIndex = 10;
+        internal const int HoteiFoundryIndex = 11;
+        internal const int SotraBoreIndex = 12;
+        internal const int MenrvaDeepIndex = 13;
+        internal static readonly int[] TracedIndices =
+            { LigeiaStrandIndex, PungaRingIndex, XanaduHallIndex, HoteiFoundryIndex, SotraBoreIndex, MenrvaDeepIndex };
         private const float Runoff = 27f;
-        private const int SamplesPerSection = 40;
-        // Paved courses spread nine timing markers round the lap; offroad courses place their own zone gates.
-        private const int PavedMarkers = 9;
+        // Paved circuits without split points and open roads keep the old evenly spread timing markers.
+        private const int EvenMarkers = 9;
         private int Markers => GateStations.Length;
         private readonly Frame[] frames;
         private readonly float[] distances;
@@ -33,6 +41,10 @@ namespace BurnWindow
         internal readonly float[] GateStations;
         internal readonly RaceGate[] Gates;
         internal float Length => distances[^1];
+        private RoadSurface surface;
+        internal RoadSurface Surface => surface;
+        // The road's height off its frame at a station and offset (0 off the paved road, and on offroad courses).
+        internal float Lift(float station, float offset) => surface?.Lift(station, offset) ?? 0f;
         internal Camera Camera { get; }
         internal GroundLayout Layout { get; }
         internal bool Closed => Layout.Closed;
@@ -41,6 +53,7 @@ namespace BurnWindow
         // Only a crossing near the gate counts as a miss: winding courses pass the far reaches of a gate's plane elsewhere.
         internal float MissRadius => Closed || Layout.Offroad ? 40f : float.PositiveInfinity;
         private float Shoulder => Layout.RoadHalf + 5.2f;
+        internal float ShoulderEdge => Shoulder;
 
         internal readonly struct Frame
         {
@@ -62,21 +75,23 @@ namespace BurnWindow
         internal GroundCourse(Transform root, int index = RingwardDomeIndex)
         {
             Layout = GroundLayout.Get(index);
-            int markers = Layout.Markers?.Length ?? PavedMarkers;
+            int markers = Layout.Offroad ? Layout.Markers.Length :
+                Layout.SplitPoints != null ? Layout.SplitPoints.Length + 1 : EvenMarkers;
             GateStations = new float[markers];
             Gates = new RaceGate[markers];
             Vector3[] points = Layout.Points;
             float[] bank = Layout.Bank;
             int sections = Closed ? points.Length : points.Length - 1;
-            int count = sections * SamplesPerSection + 1;
+            int samplesPerSection = Layout.Samples;
+            int count = sections * samplesPerSection + 1;
             var positions = new Vector3[count];
             var tilts = new float[count];
             frames = new Frame[count];
             distances = new float[count];
             for (int i = 0; i < count; i++)
             {
-                int section = Mathf.Min(sections - 1, i / SamplesPerSection);
-                float t = (float)(i - section * SamplesPerSection) / SamplesPerSection;
+                int section = Mathf.Min(sections - 1, i / samplesPerSection);
+                float t = (float)(i - section * samplesPerSection) / samplesPerSection;
                 Vector3 p = points[section];
                 Vector3 q = points[(section + 1) % points.Length];
                 Vector3 a = section > 0 ? points[section - 1] : Closed ? points[^1] : 2f * p - q;
@@ -117,7 +132,6 @@ namespace BurnWindow
             }
 
             bool dome = Layout.Dome;
-            var road = dome ? Textured("VesperAsphalt", new Color(.105f, .108f, .115f)) : Material(new Color(.115f, .149f, .15f));
             var gravel = dome ? Textured("VesperConcrete", new Color(.47f, .43f, .40f), 4f) : Material(new Color(.46f, .276f, .19f));
             var soil = dome ? Textured("VesperConcrete", new Color(.40f, .34f, .30f), 11f) : Material(new Color(.48f, .294f, .203f));
             var paint = dome ? Glow(new Color(.96f, .93f, .86f), 1.6f) : Material(new Color(.87f, .83f, .64f));
@@ -125,7 +139,10 @@ namespace BurnWindow
             var steel = Material(new Color(.18f, .245f, .233f));
             var concrete = Material(new Color(.57f, .47f, .37f));
 
-            asphalt = Strip(root, "Banked asphalt", -RoadHalf, RoadHalf, 0f, 0f, road, true);
+            // The road is a heightmapped ribbon with laid rubber and repairs (RoadSurface.cs); everything laid along the
+            // road (shoulders, lines, rails) follows its height through Lift.
+            surface = new RoadSurface(this);
+            asphalt = surface.Build(root, dome ? new Color(.15f, .152f, .16f) : new Color(.15f, .17f, .17f));
             leftShoulder = Strip(root, "Left gravel shoulder", -Shoulder, -RoadHalf, 0f, 0f, gravel, true);
             rightShoulder = Strip(root, "Right gravel shoulder", RoadHalf, Shoulder, 0f, 0f, gravel, true);
             // Circuits sit on flat ground; only the mountain road needs embankments.
@@ -157,35 +174,18 @@ namespace BurnWindow
                     Strip(root, "Guardrail reflective cap", rail - .09f, rail + .09f, 1f, 1f, amber, false);
             }
 
+            // Timing: start/finish plus the split gates (plans/split-gates.md), placed before the venue so that the
+            // venue keeps its props clear of the arches.
+            PlaceTiming();
             if (dome)
                 BuildDome(root);
             else
                 AddMarkings(root, paint, amber, steel, concrete);
-
-            signals = new MeshRenderer[Markers][];
-            for (int i = 0; i < Markers; i++)
-            {
-                bool line = i == 0 || (!Closed && i == Markers - 1);
-                // A circuit's first marker is its start and finish line, and the rest are spread around the lap.
-                float station = Closed ? 27f + Length * i / Markers : Mathf.Lerp(27f, Length - 53f, i / (float)(Markers - 1));
-                GateStations[i] = station;
-                Frame frame = Sample(station);
-                Gates[i] = new RaceGate(frame.At(0f, 1.25f), frame.Forward, RoadHalf * 2f + 1.1f, 5.5f, frame.Up);
-                signals[i] = new MeshRenderer[2];
-                for (int side = 0; side < 2; side++)
-                {
-                    float offset = (side == 0 ? -1f : 1f) * (RoadHalf + 1.3f);
-                    Box(root, "Timing pylon", frame.At(offset, 1.05f), new Vector3(.53f, 2.1f, .53f), frame.Rotation, steel, true);
-                    signals[i][side] = Box(root, "Timing signal", frame.At(offset, 2.27f), new Vector3(.72f, .32f, .58f),
-                        frame.Rotation, signalOff).GetComponent<MeshRenderer>();
-                }
-                if (line)
-                    Box(root, "Timing stripe", frame.At(0f, .023f), new Vector3(RoadHalf * 2f, .028f, .54f), frame.Rotation, paint);
-            }
+            signals = BuildSplitGates(root, steel);
 
             if (dome)
             {
-                Camera = LightDome(root);
+                Camera = Layout.Enclosed ? LightEnclosed(root) : LightDome(root);
                 return;
             }
 
@@ -262,8 +262,22 @@ namespace BurnWindow
         public float Grip(Collider collider) => collider == asphalt ? 1.37f :
             collider == leftShoulder || collider == rightShoulder ? .81f : .62f;
 
+        // The gates a race of this many laps runs through. A single lap of a paved circuit ends back at the line
+        // (with laps > 1 TimedGates adds the line itself); offroad and open courses end at their last marker.
+        internal RaceGate[] TimingGates(int laps)
+        {
+            if (laps != 1 || !Closed || Layout.Offroad)
+                return Gates;
+            var lap = new RaceGate[Gates.Length + 1];
+            Gates.CopyTo(lap, 0);
+            lap[^1] = Gates[0];
+            return lap;
+        }
+
         internal void SetGate(int gate)
         {
+            if (gate >= 0)
+                gate %= Markers;
             if (lit == gate)
                 return;
             if (lit >= 0)
@@ -290,8 +304,10 @@ namespace BurnWindow
                 Frame frame = frames[i];
                 bool wall = left == right;
                 Vector3 heightAxis = wall ? Vector3.up : frame.Up;
-                vertices[i * 2] = dropLeft ? TerrainEdge(frame, left) : frame.At(left) + heightAxis * low;
-                vertices[i * 2 + 1] = dropRight ? TerrainEdge(frame, right) : frame.At(right) + heightAxis * high;
+                vertices[i * 2] = dropLeft ? TerrainEdge(frame, left) :
+                    frame.At(left) + heightAxis * low + frame.Up * Lift(distances[i], left);
+                vertices[i * 2 + 1] = dropRight ? TerrainEdge(frame, right) :
+                    frame.At(right) + heightAxis * high + frame.Up * Lift(distances[i], right);
                 if (i == frames.Length - 1)
                     continue;
                 int v = i * 2;

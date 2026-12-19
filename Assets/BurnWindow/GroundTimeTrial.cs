@@ -41,6 +41,7 @@ namespace BurnWindow
         private GroundClassVerification classCheck;
         private MotorcycleArcadeVerification bikeArcadeCheck;
         private WheelContactVerification contactCheck;
+        private CircuitVerification circuitCheck;
         private GroundRivalPaceVerification rivalPaceCheck;
 
         private void Awake()
@@ -48,6 +49,12 @@ namespace BurnWindow
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.CircuitSmoke)
+            {
+                circuitCheck = new CircuitVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.WheelContactSmoke)
             {
                 contactCheck = new WheelContactVerification(transform);
@@ -99,7 +106,7 @@ namespace BurnWindow
                 if (TrialVerification.DunehammerDrive && course.Closed)
                     laps = course.Length < 2000f ? 4 : course.Length > 3500f ? 2 : 3;
             }
-            timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             // Verification runs can put a given car on the grid: -ground-car vanden-v990x.
@@ -314,6 +321,7 @@ namespace BurnWindow
                     along = along > (span + course.Length) * .5f ? 0f : span;
                 return Mathf.Repeat(from + along, course.Length);
             }
+            next = Mathf.Min(next, gates - 1);
             float previous = next == 0 ? 0f : course.GateStations[next - 1] + 1f;
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
@@ -346,7 +354,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -401,6 +409,11 @@ namespace BurnWindow
             if (contactCheck != null)
             {
                 contactCheck.Step(dt);
+                return;
+            }
+            if (circuitCheck != null)
+            {
+                circuitCheck.Step(dt);
                 return;
             }
             if (rivalPaceCheck != null)
@@ -605,7 +618,9 @@ namespace BurnWindow
                 braking *= planned.BrakingScale;
             }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
-            float horizon = arcadeCar || riding ? 260f : 105f;
+            // Past about 290 km/h the stop to a 20 m hairpin is longer than 260 m, so the horizon grows with speed.
+            float horizon = arcadeCar || riding
+                ? Mathf.Max(260f, vehicle.Speed * vehicle.Speed / (2f * braking) + 40f) : 105f;
             // On loose ground (Dunehammer) the guide plans with the grip under the line, and arrives at jumps and the
             // ford at their advised speeds.
             float looseGrip = vehicle is GroundDriving tyres ? tyres.LooseSurfaceGrip : 0f;
@@ -616,6 +631,10 @@ namespace BurnWindow
                 float change = Mathf.Abs(Vector3.SignedAngle(a, b, Vector3.up)) * Mathf.Deg2Rad;
                 float surface = course.IsOffroad ? 1f - (1f - course.CentreGrip(station + ahead)) * (1f - looseGrip) : 1f;
                 float curveSpeedSquared = cornering * surface * 14f / Mathf.Max(.005f, change);
+                // A bike can't hold its full lean grip through a tight hairpin (it has to stand up to drive out),
+                // so below 50 m radius it plans with less, down to 70% at 18 m.
+                if (riding)
+                    curveSpeedSquared *= Mathf.Lerp(.7f, 1f, Mathf.InverseLerp(18f, 50f, 14f / Mathf.Max(.005f, change)));
                 float brakingSpeed = Mathf.Sqrt(curveSpeedSquared + 2f * braking * surface * ahead);
                 targetSpeed = Mathf.Min(targetSpeed, brakingSpeed);
                 float advised = course.AdvisedSpeed(station + ahead);
@@ -779,7 +798,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || contactCheck != null || rivalPaceCheck != null || circuitCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));

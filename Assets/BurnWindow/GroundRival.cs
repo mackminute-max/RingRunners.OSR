@@ -102,7 +102,7 @@ namespace BurnWindow
                 stuckTime > 2.5f;
             int gate = timing.NextPhysicalGate;
             // How far the car is beyond the pending marker. On a circuit this wraps at the end of the lap.
-            float past = station - course.GateStations[gate];
+            float past = station - course.GateStations[gate % course.GateStations.Length];
             if (course.Closed)
                 past = Mathf.Repeat(past, course.Length);
             bool missedGate = past > 5f && (!course.Closed || past < 60f) && timing.Gates[timing.Next].IsPast(position);

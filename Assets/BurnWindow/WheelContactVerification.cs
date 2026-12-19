@@ -96,7 +96,7 @@ namespace BurnWindow
             lapRoot = new GameObject("Wheel contact test");
             lapRoot.transform.SetParent(root, false);
             course = new GroundCourse(lapRoot.transform, Courses[courseIndex].Layout);
-            timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = Vehicles[vehicle].Profile == null;
             (IGroundVehicle created, Transform _, Transform[] models) = GroundTimeTrial.CreateVehicle(lapRoot.transform, course, useBike, _ => { },
                 profile: useBike ? null : Vehicles[vehicle].Profile());
