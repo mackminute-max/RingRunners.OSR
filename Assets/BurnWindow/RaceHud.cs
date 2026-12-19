@@ -163,11 +163,12 @@ namespace BurnWindow
             }
         }
 
-        // The track map on the right, between the top bar and the speed readout.
+        // The track map in the top right corner (Mack, 2026-12-19), clear of the centre position/gate block.
         internal Rect GroundMapRect(float width, float height)
         {
-            float size = Mathf.Clamp(height - 117f - 12f - 128f, 120f, 200f);
-            return new Rect(width - Margin - size, height - 117f - 12f - size, size, size);
+            const float centerRight = 238f * .5f + 12f;
+            float size = Mathf.Clamp(Mathf.Min(height * .32f, width * .5f - centerRight - Margin), 120f, 190f);
+            return new Rect(width - Margin - size, 12f, size, size);
         }
 
         internal TrackMiniMap CreateMiniMap(GroundCourse course) =>
