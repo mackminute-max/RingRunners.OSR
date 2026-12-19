@@ -180,7 +180,7 @@ namespace BurnWindow
                     triangles.AddRange(new[] { a, a + 1, b, a + 1, b + 1, b });
                 }
             }
-            Surface(venue, name, vertices, uvs, triangles, material);
+            MeshPiece(venue, name, vertices, uvs, triangles, material);
         }
 
         // The wall between the bore's mouth and the cavern's section, facing into the cavern.
@@ -202,7 +202,7 @@ namespace BurnWindow
                 int i = k, o = ProfilePoints + k;
                 triangles.AddRange(cavernAhead ? new[] { i, i + 1, o, i + 1, o + 1, o } : new[] { i, o, i + 1, i + 1, o, o + 1 });
             }
-            Surface(venue, "Cavern bulkhead", vertices, uvs, triangles, material);
+            MeshPiece(venue, "Cavern bulkhead", vertices, uvs, triangles, material);
         }
 
         // A thin band between two edges swept along the road.
@@ -226,10 +226,10 @@ namespace BurnWindow
                 int v = (r - 1) * 2;
                 triangles.AddRange(flip ? new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3 } : new[] { v, v + 1, v + 2, v + 1, v + 3, v + 2 });
             }
-            Surface(venue, name, vertices, uvs, triangles, material).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            MeshPiece(venue, name, vertices, uvs, triangles, material).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        private static GameObject Surface(Transform venue, string name, Vector3[] vertices, Vector2[] uvs, List<int> triangles,
+        private static GameObject MeshPiece(Transform venue, string name, Vector3[] vertices, Vector2[] uvs, List<int> triangles,
             Material material)
         {
             var mesh = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
@@ -273,7 +273,7 @@ namespace BurnWindow
             }
             for (int i = 0; i < vertices.Length; i++)
                 uvs[i] = new Vector2(vertices[i].x, vertices[i].z) * .1f;
-            Surface(venue, "Hall roof", vertices, uvs, triangles, roof).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            MeshPiece(venue, "Hall roof", vertices, uvs, triangles, roof).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
 
             float minZ = float.MaxValue, maxZ = float.MinValue;
             foreach ((Vector3 point, _) in outline)
