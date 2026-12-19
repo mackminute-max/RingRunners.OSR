@@ -4,9 +4,9 @@ using UnityEngine;
 
 namespace BurnWindow
 {
-    // Watches an AI driven V-740R around Dunehammer: lap and sector times, jumps (air time, landing speed),
+    // Watches an AI driven V-740R round an offroad course: lap and sector times, jumps (air time, landing speed),
     // which surfaces the tyres touched, rejoins, suspension travel and the tyre tracks. Used by the
-    // -dunehammer-drive-smoke solo laps and the -dunehammer-smoke Arcade race.
+    // -dunehammer-drive-smoke solo laps and the -dunehammer-smoke Arcade race (-offroad-course picks the course).
     internal sealed class DunehammerVerification
     {
         private const float JumpAir = .3f;
@@ -93,13 +93,14 @@ namespace BurnWindow
             }
             if (Vector3.Dot(car.Body.rotation * Vector3.up, Vector3.up) < .2f)
                 flips++;
-            float lap = Mathf.Repeat(station, course.Length);
-            if (lastLap < DunehammerTerrain.GullyLip && lap >= DunehammerTerrain.GullyLip && lap < DunehammerTerrain.GullyLip + 20f)
+            float lap = course.RouteStation(station);
+            OffroadPlan plan = course.Plan;
+            if (plan.FirstTable is OffroadPlan.Jump table && lastLap < table.Lip && lap >= table.Lip && lap < table.Lip + 20f)
                 lipSpeed = car.Speed;
             lastLap = lap;
-            if (Mathf.Abs(lap - DunehammerTerrain.FordStation) < 6f)
+            if (!float.IsNaN(plan.Ford) && Mathf.Abs(lap - plan.Ford) < 6f)
                 slowestFord = Mathf.Min(slowestFord, car.Speed);
-            if (lap > DunehammerTerrain.IcePanStart && lap < DunehammerTerrain.IcePanEnd)
+            if (plan.IcePans.Length > 0 && plan.IcePans[0].Contains(lap))
             {
                 iceSpeed += car.Speed;
                 iceSamples++;
@@ -107,7 +108,7 @@ namespace BurnWindow
             if (Time > lastLog + 15f)
             {
                 lastLog = Time;
-                Debug.Log($"DUNEHAMMER RUN lap {timing.CurrentLap}, gate {timing.Next}, station {lap:F0}, speed {car.Speed:F1}, " +
+                Debug.Log($"OFFROAD RUN {course.Title} lap {timing.CurrentLap}, gate {timing.Next}, station {lap:F0}, speed {car.Speed:F1}, " +
                     $"grip {car.SurfaceGrip:F2}, gear {car.Gear}, jumps {jumps}, rejoins {Rejoins}");
             }
         }
@@ -119,14 +120,16 @@ namespace BurnWindow
             float best = float.PositiveInfinity;
             if (solo && timing.Finished)
             {
+                // A point-to-point run is timed from the start line to the finish line, its last gate.
+                bool route = !course.Closed;
                 for (int lap = 0; lap < timing.LapCount; lap++)
                 {
-                    float time = timing.LapTime(lap);
+                    float time = route ? timing.Splits[^1] - timing.Splits[0] : timing.LapTime(lap);
                     best = Mathf.Min(best, time);
-                    text.Append($"lap {lap + 1} {time:F2}s ");
+                    text.Append(route ? $"run {time:F2}s " : $"lap {lap + 1} {time:F2}s ");
                 }
-                text.Append("| last lap gate to gate");
-                int sectors = timing.Layout.Length;
+                text.Append(route ? "| gate to gate" : "| last lap gate to gate");
+                int sectors = route ? timing.Layout.Length - 1 : timing.Layout.Length;
                 for (int s = 0; s < sectors; s++)
                     {
                     int at = (timing.LapCount - 1) * sectors + s;
@@ -134,7 +137,7 @@ namespace BurnWindow
                 }
                 text.Append(" | ");
             }
-            text.Append($"gully lip {lipSpeed:F1} m/s, top {topSpeed:F1} m/s, jumps {jumps}, longest air {maxAir:F2}s, hardest landing {hardestLanding:F1} m/s, ");
+            text.Append($"{course.Title}: {course.Length:F0} m, jump lip {lipSpeed:F1} m/s, top {topSpeed:F1} m/s, jumps {jumps}, longest air {maxAir:F2}s, hardest landing {hardestLanding:F1} m/s, ");
             text.Append($"ford {(float.IsPositiveInfinity(slowestFord) ? 0f : slowestFord):F1} m/s, ice {(iceSamples > 0 ? iceSpeed / iceSamples : 0f):F1} m/s, ");
             text.Append($"suspension {minCompression:F2}-{maxCompression:F2}, rejoins {Rejoins}, flips {flips}, ");
             text.Append($"tyre sink {sink * 100f:F1} cm at {sinkStation:F0} m, penalties {timing.Penalty:F0}s, surfaces");
@@ -151,10 +154,17 @@ namespace BurnWindow
                 failures.Append(" did not finish;");
             if (course.MissingOffroadAssets > 0)
                 failures.Append($" {course.MissingOffroadAssets} offroad models missing;");
-            foreach (SurfaceKind kind in new[] { SurfaceKind.Dirt, SurfaceKind.Gravel, SurfaceKind.Ice, SurfaceKind.Slush })
+            // Every surface the course lays on its route has to have been driven on.
+            OffroadPlan plan = course.Plan;
+            var expected = new System.Collections.Generic.List<SurfaceKind> { SurfaceKind.Dirt };
+            if (plan.Gravel.Length > 0) expected.Add(SurfaceKind.Gravel);
+            if (plan.IcePans.Length > 0) expected.Add(SurfaceKind.Ice);
+            if (!float.IsNaN(plan.Ford)) expected.Add(SurfaceKind.Slush);
+            foreach (SurfaceKind kind in expected)
                 if (!surfaces[(int)kind])
                     failures.Append($" never drove on {kind};");
-            if (jumps < 2 * laps)
+            int planned = Mathf.Min(2, plan.Jumps.Length);
+            if (jumps < planned * laps)
                 failures.Append($" only {jumps} jumps;");
             if (sink > .05f)
                 failures.Append($" tyres sink {sink * 100f:F1} cm into the ground at {sinkStation:F0} m ({sinkWhat});");
@@ -166,7 +176,7 @@ namespace BurnWindow
                 failures.Append($" {Rejoins} rejoins;");
             if (flips > 0 && solo)
                 failures.Append(" rolled over;");
-            // About 2.8 km a lap: anything slower than 15 m/s on average means the car is struggling.
+            // Anything slower than 15 m/s on average means the car is struggling.
             if (solo && timing.Finished && best > course.Length / 15f)
                 failures.Append($" best lap {best:F1}s is too slow;");
             report = text.ToString();

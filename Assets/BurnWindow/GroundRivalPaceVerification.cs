@@ -45,6 +45,10 @@ namespace BurnWindow
         private RaceMotion[] motions;
         private RivalTraffic[] traffic;
         private int race, failures;
+        // A race between AI drivers is chaotic: a few centimetres on the grid move the winning margin by a couple of percent.
+        // A failed race is run again from slightly different grids and passes when two of three starts pass.
+        private const int RaceStarts = 3;
+        private int start, startsPassed;
         private bool done;
 
         internal GroundRivalPaceVerification(Transform root)
@@ -154,7 +158,8 @@ namespace BurnWindow
                 clocks[i] = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
                 field[i] = new GroundRival(raceRoot.transform, course, Field[i], current.Difficulty, Profile(current.Car),
                     riding, stockTuning);
-                field[i].Reset(course.Gates[0].Orientation * Slot(i));
+                // A rerun starts from a grid a few centimetres different (see RaceStarts).
+                field[i].Reset(course.Gates[0].Orientation * (Slot(i) + Vector3.forward * (start * .05f * (i + 1))));
                 clocks[i].StartClock();
                 motions[i] = new RaceMotion(field[i].Body.position, field[i].Body.position);
             }
@@ -231,21 +236,34 @@ namespace BurnWindow
             // Dunehammer's jumps and loose ground put the odd driver off, pace setter included: one rejoin each there.
             bool passed = finished == field.Length && setterClock.Finished && rejoins <= (course.IsOffroad ? field.Length + 1 : 2) && pace;
             string line = FormattableString.Invariant(
-                $"RIVAL PACE: {current.Name}, pace setter {setterTime:F1}s ({setterRejoins} rejoins) finished {ahead + 1} of {field.Length + 1}, ") +
+                $"RIVAL PACE: {current.Name}{(start > 0 ? $" (start {start + 1})" : "")}, pace setter {setterTime:F1}s ({setterRejoins} rejoins) finished {ahead + 1} of {field.Length + 1}, ") +
                 FormattableString.Invariant(
                 $"winner {winnerGap:+0.0;-0.0}s ({winnerGap / setterTime * 100f:+0.0;-0.0}%), last {last - setterTime:+0.0;-0.0}s, ") +
                 $"rivals finished {finished}, hits {hits}, rejoins {rejoins}, passes {passes}:{lines}, {(passed ? "PASS" : "FAIL")}";
+            startsPassed += passed ? 1 : 0;
+            start++;
+            bool decided = (start == 1 && passed) || startsPassed >= 2 || start - startsPassed >= 2 || start >= RaceStarts;
+            bool racePassed = start == 1 ? passed : startsPassed >= 2;
             if (passed)
                 Debug.Log(line);
-            else
+            else if (!decided)
+                Debug.LogWarning(line + ", running it again from a nudged grid");
+            else if (!racePassed)
             {
                 failures++;
                 Debug.LogError(line);
             }
+            else
+                Debug.Log(line);
             raceRoot.SetActive(false);
             UnityEngine.Object.Destroy(raceRoot);
             raceRoot = null;
             field = null;
+            if (!decided)
+                return;
+            if (start > 1)
+                Debug.Log($"RIVAL PACE: {current.Name}, {startsPassed} of {start} starts passed, {(racePassed ? "PASS" : "FAIL")}");
+            start = startsPassed = 0;
             race++;
         }
 

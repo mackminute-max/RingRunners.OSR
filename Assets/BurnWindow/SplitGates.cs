@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace BurnWindow
@@ -108,7 +108,7 @@ namespace BurnWindow
             {
                 Frame frame = Sample(GateStations[i]);
                 Vector3 forward = Flat(frame.Forward);
-                Vector3 left = Plan(frame.At(-ArchLegs)), right = Plan(frame.At(ArchLegs));
+                Vector3 left = OnPlane(frame.At(-ArchLegs)), right = OnPlane(frame.At(ArchLegs));
                 float floor = Mathf.Max(0f, Mathf.Min(frame.At(-ArchLegs).y, frame.At(ArchLegs).y, frame.Center.y));
                 Vector3 at = (left + right) * .5f + Vector3.up * floor;
                 float spread = ArchLegs / ArchHalfSpan;
@@ -143,7 +143,7 @@ namespace BurnWindow
             return result;
         }
 
-        private static Vector3 Plan(Vector3 p) => new(p.x, 0f, p.z);
+        private static Vector3 OnPlane(Vector3 p) => new(p.x, 0f, p.z);
 
         private Material linePaint => lineMaterial ??= Glow(new Color(.96f, .93f, .86f), 1.6f);
         private Material splitPaint => splitMaterial ??= Glow(new Color(.36f, .9f, .6f), 1.2f);
