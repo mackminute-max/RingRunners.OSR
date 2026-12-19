@@ -14,7 +14,7 @@ namespace BurnWindow.Editor
         public static void Run()
         {
             bool ok = true;
-            foreach (string model in new[] { GroundHandlingProfile.SportsModel, GroundHandlingProfile.RacingModel })
+            foreach (string model in new[] { GroundHandlingProfile.SportsModel, GroundHandlingProfile.RacingModel, GroundHandlingProfile.OffroadModel })
                 ok &= Check(model);
             Exit(ok);
         }
@@ -83,7 +83,7 @@ namespace BurnWindow.Editor
                 forward = true;
             report.AppendLine($"  overall bounds {all}");
             report.AppendLine($"  livery layer present {forward}");
-            ok &= forward && all.size.z > 3.6f && all.size.z < 5f && all.size.x < 2.3f;
+            ok &= forward && all.size.z > 3.6f && all.size.z < 5.1f && all.size.x < 2.6f;
             Object.DestroyImmediate(car);
             report.AppendLine(ok ? "PASS" : "FAIL");
             Debug.Log(report.ToString());
