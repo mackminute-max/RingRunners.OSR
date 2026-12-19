@@ -15,7 +15,6 @@ namespace BurnWindow
         private const float SportsGrandPrixLap = 65.36f;
         private const float HotLapPace = 200f;
         private const float BrakeFrom = 160f / 3.6f;
-        private const float SteerSpeed = 30f;
 
         private enum Kind { Acceleration, Braking, Slalom, Steering, Lap }
 
@@ -26,7 +25,8 @@ namespace BurnWindow
             // Cones 12 m apart with a 1.5 m swing either side at 40 km/h; then 20 m apart at 80 km/h.
             ("Slalom, 12 m cones at 40 km/h", Kind.Slalom, 0, 12f, 40f / 3.6f),
             ("Slalom, 20 m cones at 80 km/h", Kind.Slalom, 0, 20f, 80f / 3.6f),
-            ("Full stick at 30 m/s", Kind.Steering, 0, 0f, 0f),
+            ("Full stick at 30 m/s", Kind.Steering, 0, 30f, 0f),
+            ("Full stick at 70 m/s", Kind.Steering, 0, 70f, 0f),
             ("Hot lap, Grand Prix", Kind.Lap, 2, 0f, 0f),
             ("Hot lap, Ringward Dome (banked)", Kind.Lap, GroundCourse.RingwardDomeIndex, 0f, 0f),
             ("Hot lap, Copper Ridge", Kind.Lap, GroundCourse.CopperRidgeIndex, 0f, 0f)
@@ -49,7 +49,7 @@ namespace BurnWindow
         private readonly float[] yawTrace = new float[600];
 
         // Results for the closing checks.
-        private float zeroTo100 = float.NaN, zeroTo200 = float.NaN, topSpeed, brakeDistance, steerResponse, steerLateral;
+        private float zeroTo100 = float.NaN, zeroTo200 = float.NaN, topSpeed, brakeDistance, steerResponse, steerLateral, fastResponse, fastYaw;
         private float grandPrixLap = float.PositiveInfinity, grandPrixCornerSpeed;
         private readonly float[] slalomError = new float[2], slalomSpeed = new float[2];
         private int slalomIndex;
@@ -172,7 +172,7 @@ namespace BurnWindow
         {
             if (bike == null)
             {
-                StartPad(SteerSpeed);
+                StartPad(Tests[test].A);
                 return;
             }
             elapsed += dt;
@@ -181,22 +181,32 @@ namespace BurnWindow
             int index = Mathf.Min(yawTrace.Length - 1, Mathf.FloorToInt(elapsed / .01f));
             yawTrace[index] = Mathf.Abs(yaw);
             maxLean = Mathf.Max(maxLean, Mathf.Abs(bike.Lean));
-            bike.Step(new GroundInput { Steer = 1f, Throttle = Mathf.Clamp01((SteerSpeed - bike.Speed) * .5f + .3f) }, dt);
+            bike.Step(new GroundInput { Steer = 1f, Throttle = Mathf.Clamp01((Tests[test].A - bike.Speed) * .5f + .3f) }, dt);
             if (elapsed < 4f && !bike.Fallen)
                 return;
             float steady = 0f;
             for (int i = 250; i < 400; i++)
                 steady += yawTrace[i] / 150f;
-            steerResponse = 4f;
+            float response = 4f;
             for (int i = 0; i < 400; i++)
                 if (yawTrace[i] >= steady * .9f)
                 {
-                    steerResponse = i * .01f;
+                    response = i * .01f;
                     break;
                 }
-            steerLateral = steady * bike.Speed / 9.81f;
+            float lateralG = steady * bike.Speed / 9.81f;
+            if (Tests[test].A < 50f)
+            {
+                steerResponse = response;
+                steerLateral = lateralG;
+            }
+            else
+            {
+                fastResponse = response;
+                fastYaw = steady * Mathf.Rad2Deg;
+            }
             Report(!bike.Fallen, FormattableString.Invariant(
-                $"90% yaw in {steerResponse:F2} s, {steady * Mathf.Rad2Deg:F0} deg/s, {steerLateral:F2} g, lean {maxLean:F0} deg"));
+                $"90% yaw in {response:F2} s, {steady * Mathf.Rad2Deg:F0} deg/s, {lateralG:F2} g, lean {maxLean:F0} deg"));
         }
 
         private void StepLap(float dt)
@@ -383,11 +393,14 @@ namespace BurnWindow
                 $"Quick off the line: 0-100 {zeroTo100:F2} s, 0-200 {zeroTo200:F2} s"));
             Check(topSpeed * 3.6f > 300f, FormattableString.Invariant($"Top speed {topSpeed * 3.6f:F0} km/h over 300"));
             Check(brakeDistance < 75f, FormattableString.Invariant($"Stops from 160 km/h in {brakeDistance:F1} m"));
-            Check(steerResponse < .45f && steerLateral > 1.15f, FormattableString.Invariant(
+            Check(steerResponse < .35f && steerLateral > 2.2f, FormattableString.Invariant(
                 $"Turns in quickly at 30 m/s: 90% yaw in {steerResponse:F2} s, {steerLateral:F2} g"));
-            Check(grandPrixLap < SportsGrandPrixLap * 1.06f, FormattableString.Invariant(
-                $"Grand Prix lap {grandPrixLap:F2} s within 6% of the Sports car's {SportsGrandPrixLap:F2} s"));
-            Check(grandPrixCornerSpeed * 3.6f > 105f, FormattableString.Invariant(
+            // Flat out the stick still turns the bike hard: an arcade 30 degrees a second or more at 250 km/h.
+            Check(fastResponse < .4f && fastYaw > 30f, FormattableString.Invariant(
+                $"Turns hard at 250 km/h: 90% yaw in {fastResponse:F2} s, {fastYaw:F0} deg/s"));
+            Check(grandPrixLap < SportsGrandPrixLap * .95f, FormattableString.Invariant(
+                $"Grand Prix lap {grandPrixLap:F2} s at least 5% under the Sports car's {SportsGrandPrixLap:F2} s"));
+            Check(grandPrixCornerSpeed * 3.6f > 120f, FormattableString.Invariant(
                 $"Carries {grandPrixCornerSpeed * 3.6f:F0} km/h on average through the Grand Prix's four tightest corners"));
             bool passed = failures == 0;
             if (passed)
