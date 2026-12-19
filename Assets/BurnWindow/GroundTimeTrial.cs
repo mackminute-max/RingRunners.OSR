@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using UnityEngine;
 
@@ -17,6 +18,8 @@ namespace BurnWindow
         private TimedGates timing;
         private ArcadeRace arcade;
         private GroundRival[] rivals;
+        private TrackMiniMap miniMap;
+        private Vector3[] rivalPositions;
         private GroundSeasonEvent seasonEvent;
         private bool retrySettlement;
         private string settlementError;
@@ -248,9 +251,36 @@ namespace BurnWindow
 
         private void OnDisable() => groundSession?.UpdateHaptics(false);
 
+        private void Start()
+        {
+            if (TrialVerification.Has("-hud-shots"))
+                StartCoroutine(HudShots());
+        }
+
+        // -hud-shots: whole-screen captures (HUD included) on the grid and mid-race, for reviewing the HUD layout.
+        private IEnumerator HudShots()
+        {
+            string track = course.Title.ToLowerInvariant().Replace(' ', '-');
+            foreach ((string name, float seconds) in new[] { ("grid", 1.5f), ("race", 14f) })
+            {
+                yield return new WaitForSecondsRealtime(seconds);
+                yield return new WaitForEndOfFrame();
+                // The screen capture module is left out, so read the back buffer after the frame (IMGUI included).
+                RenderTexture.active = null;
+                var shot = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+                shot.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+                shot.Apply();
+                string path = Path.Combine(TrialVerification.Folder, $"hud-{track}-{name}.bmp");
+                File.WriteAllBytes(path, RingwardDomeShots.Bitmap(shot));
+                Destroy(shot);
+                Debug.Log("HUD review shot " + path);
+            }
+        }
+
         private void OnDestroy()
         {
             groundSession?.End();
+            miniMap?.Destroy();
             if (previousFixedStep > 0f)
                 Time.fixedDeltaTime = previousFixedStep;
         }
@@ -825,6 +855,14 @@ namespace BurnWindow
             RaceHud hud = RaceHud.Ground;
             hud.DrawRaceControl(width, course.Title, timing, ghost, arcade);
             hud.DrawGround(width, height, vehicle);
+            miniMap ??= hud.CreateMiniMap(course);
+            if (rivals != null)
+            {
+                rivalPositions ??= new Vector3[rivals.Length];
+                for (int i = 0; i < rivals.Length; i++)
+                    rivalPositions[i] = rivals[i].Body.position;
+            }
+            hud.DrawMiniMap(hud.GroundMapRect(width, height), miniMap, vehicle.Body.position, rivalPositions);
             hud.DrawRaceState(width, height, timing, arcade, !launched, false, readyText: Riding ? "READY TO RIDE" : "READY TO DRIVE");
             bool exit = ResultsReady && !DevPanel.BlocksControls && hud.DrawTimeTrialReturn(width, height, timing, settlementError);
             GUI.matrix = previous;
