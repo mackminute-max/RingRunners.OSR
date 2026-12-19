@@ -250,7 +250,8 @@ namespace BurnWindow
             lapRoot = new GameObject("Handling test Ringward Dome");
             lapRoot.transform.SetParent(root, false);
             course = new GroundCourse(lapRoot.transform, GroundCourse.RingwardDomeIndex);
-            timing = new TimedGates(course.Gates, 1, allowLapSkip: false, missRadius: course.MissRadius);
+            // A full lap, line to line, whatever split gates the circuit has.
+            timing = new TimedGates(course.TimingGates(1), 1, allowLapSkip: false, missRadius: course.MissRadius);
             car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
                 profile: GroundHandlingProfile.CreatePreset(preset), tuningOverride: stockTuning).Vehicle;
             station = 8f;

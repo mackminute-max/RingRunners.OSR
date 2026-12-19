@@ -246,8 +246,22 @@ namespace BurnWindow
         public float Grip(Collider collider) => collider == asphalt ? 1.37f :
             collider == leftShoulder || collider == rightShoulder ? .81f : .62f;
 
+        // The gates a race of this many laps runs through. A single lap of a paved circuit ends back at the line
+        // (with laps > 1 TimedGates adds the line itself); offroad and open courses end at their last marker.
+        internal RaceGate[] TimingGates(int laps)
+        {
+            if (laps != 1 || !Closed || Layout.Offroad)
+                return Gates;
+            var lap = new RaceGate[Gates.Length + 1];
+            Gates.CopyTo(lap, 0);
+            lap[^1] = Gates[0];
+            return lap;
+        }
+
         internal void SetGate(int gate)
         {
+            if (gate >= 0)
+                gate %= Markers;
             if (lit == gate)
                 return;
             if (lit >= 0)

@@ -36,6 +36,7 @@ namespace BurnWindow
         private readonly System.Random random;
 
         internal Texture2D Map { get; }
+        private static readonly bool Flat = TrialVerification.Has("-flat-road");
         // The racing line's offset from the centre at a station (for tools and tests).
         internal float LineAt(float station) => line[Row(station)];
         internal float BrakeAt(float station) => brake[Row(station)];
@@ -193,7 +194,7 @@ namespace BurnWindow
                 foreach (float j in joints)
                 {
                     float d = closed ? Mathf.DeltaAngle(0f, (s - j) / length * 360f) / 360f * length : s - j;
-                    joint = Mathf.Max(joint, Gauss(d, .55f));
+                    joint = Mathf.Max(joint, Gauss(d, 1.1f));
                 }
                 for (int c = 0; c < Columns; c++)
                 {
@@ -203,9 +204,9 @@ namespace BurnWindow
                     float d = o - line[r];
                     float lanes = Gauss(d - WheelOffset, .45f) + Gauss(d + WheelOffset, .45f);
                     // Braking ripples: short waves pushed up in the wheel paths by heavy braking.
-                    float ripple = brake[r] * lanes * .0035f * (1f + Mathf.Sin(s * 6.283f / 5.5f + phaseC * 3f));
-                    float rut = Rubber(r, o) * .003f;
-                    float h = -crown * across * across - swell - ripple - rut - joint * .006f + tilt - .0012f;
+                    float ripple = brake[r] * lanes * .002f * (1f + Mathf.Sin(s * 6.283f / 5.5f + phaseC * 3f));
+                    float rut = Rubber(r, o) * .002f;
+                    float h = -crown * across * across - swell - ripple - rut - joint * .0025f + tilt - .0012f;
                     height[r * Columns + c] = Mathf.Min(0f, h);
                 }
             }
@@ -255,6 +256,9 @@ namespace BurnWindow
         // the barrier line.
         internal float Lift(float station, float offset)
         {
+            // Diagnostic: -flat-road lays the road flat on its frame, to compare handling with and without the heightmap.
+            if (Flat)
+                return 0f;
             float edge = Mathf.Clamp(offset, -half, half);
             float x = (closed ? Mathf.Repeat(station, length) : Mathf.Clamp(station, 0f, length)) / spacing;
             int r0 = Mathf.FloorToInt(x);

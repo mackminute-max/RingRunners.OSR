@@ -199,7 +199,7 @@ namespace BurnWindow
                 lapRoot = new GameObject("Arcade test lap");
                 lapRoot.transform.SetParent(pad.parent, false);
                 course = new GroundCourse(lapRoot.transform, layout);
-                timing = new TimedGates(course.Gates, course.Closed ? 2 : 1, allowLapSkip: false,
+                timing = new TimedGates(course.TimingGates(course.Closed ? 2 : 1), course.Closed ? 2 : 1, allowLapSkip: false,
                     missRadius: course.MissRadius);
                 car = (GroundDriving)GroundTimeTrial.CreateVehicle(lapRoot.transform, course, false, LapContact,
                     profile: GroundHandlingProfile.Planted(), tuningOverride: stockTuning).Vehicle;
@@ -248,9 +248,10 @@ namespace BurnWindow
                 field = new GroundRival[Field.Length];
                 clocks = new TimedGates[Field.Length];
                 motions = new RaceMotion[Field.Length];
+                int raceLaps = course.Closed ? (riding && layout == GroundCourse.KrakenIndex ? 1 : 2) : 1;
                 for (int i = 0; i < Field.Length; i++)
                 {
-                    clocks[i] = new TimedGates(course.Gates, course.Closed ? (riding && layout == GroundCourse.KrakenIndex ? 1 : 2) : 1, allowLapSkip: false,
+                    clocks[i] = new TimedGates(course.TimingGates(raceLaps), raceLaps, allowLapSkip: false,
                         missRadius: course.MissRadius);
                     field[i] = new GroundRival(lapRoot.transform, course, Field[i], difficulty,
                         GroundHandlingProfile.Planted(), riding, stockTuning);

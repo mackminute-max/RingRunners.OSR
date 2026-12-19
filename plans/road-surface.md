@@ -9,9 +9,11 @@ track's own path, so a new circuit needs no extra data.
 A grid of 1 m rows along the road by 33 columns across it. Composed of:
 - a crown (edges 3 cm below the centre on flat road, less in banked turns),
 - long low swells (about 1 cm, 41 m and 97 m waves) and a slight cross-fall that changes along the lap,
-- braking ripples (3.5 mm, 5.5 m waves) in the two tyre lanes before corners,
-- rutting (3 mm) where the rubber is laid,
-- 6 mm dips at construction joints every 150 to 320 m.
+- braking ripples (2 mm, 5.5 m waves) in the two tyre lanes before corners,
+- rutting (2 mm) where the rubber is laid,
+- 2.5 mm dips about 2 m long at construction joints every 150 to 320 m.
+The amplitudes were halved after the first pass made rival cars touch more at low gravity; keep the rival
+race checks in -ground-slide-smoke and -ground-class-smoke passing when tuning them.
 It never rises above the track frame, so cars, gates and props placed on the frame never start inside the road.
 The road mesh (1 m rows, 17 columns) and its collider follow it, so cars feel the ripples. Off the paved road the
 lift eases back to zero at the barrier line; shoulders, lines, kerbs and barriers follow it through

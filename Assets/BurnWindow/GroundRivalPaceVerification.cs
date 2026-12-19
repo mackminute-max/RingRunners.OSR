@@ -140,7 +140,7 @@ namespace BurnWindow
             setterStation = GroundTimeTrial.GridStation + back.z;
             GroundCourse.Frame frame = course.Sample(setterStation);
             setter.Reset(frame.At(GroundTimeTrial.GridLane + back.x, riding ? .26f : .25f), frame.Rotation);
-            setterClock = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+            setterClock = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
             setterClock.StartClock();
             setterMotion = new RaceMotion(setter.Body.position, setter.Body.position);
             setterRejoins = 0;
@@ -151,7 +151,7 @@ namespace BurnWindow
 
             for (int i = 0; i < Field.Length; i++)
             {
-                clocks[i] = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+                clocks[i] = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
                 field[i] = new GroundRival(raceRoot.transform, course, Field[i], current.Difficulty, Profile(current.Car),
                     riding, stockTuning);
                 field[i].Reset(course.Gates[0].Orientation * Slot(i));

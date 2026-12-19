@@ -99,7 +99,7 @@ namespace BurnWindow
                 if (TrialVerification.DunehammerDrive)
                     laps = 3;
             }
-            timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
+            timing = new TimedGates(course.TimingGates(laps), laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
             // Verification runs can put a given car on the grid: -ground-car vanden-v990x.
@@ -313,6 +313,7 @@ namespace BurnWindow
                     along = along > (span + course.Length) * .5f ? 0f : span;
                 return Mathf.Repeat(from + along, course.Length);
             }
+            next = Mathf.Min(next, gates - 1);
             float previous = next == 0 ? 0f : course.GateStations[next - 1] + 1f;
             return Mathf.Max(previous, Mathf.Min(station - 10f, course.GateStations[next] - 23f));
         }
