@@ -24,7 +24,7 @@ namespace BurnWindow
                 StartCoroutine(TrialVerification.StartStockChampionship(ChampionshipKind.Ground));
             else if (TrialVerification.HoverSmoke)
                 StartCoroutine(TrialVerification.StartHoverRace(hub));
-            else if (TrialVerification.GroundSmoke || TrialVerification.GroundHandlingSmoke || TrialVerification.GroundSlideSmoke ||
+            else if (TrialVerification.GroundSmoke || TrialVerification.GroundHandlingSmoke || TrialVerification.GroundSlideSmoke || TrialVerification.GroundClassSmoke ||
                 TrialVerification.GroundArcadeSmoke || TrialVerification.CitySmoke || TrialVerification.ProvingGroundSmoke)
                 StartCoroutine(TrialVerification.StartGroundRace(hub));
         }

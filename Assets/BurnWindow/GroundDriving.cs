@@ -78,6 +78,8 @@ namespace BurnWindow
         internal bool Reversing => reverse;
         internal bool Drifting => driftDirection != 0f;
         internal bool Arcade => profile.Arcade;
+        internal float CorneringScale => profile.CorneringScale;
+        internal float BrakingScale => profile.BrakingScale;
 
         internal GroundDriving(GameObject car, IGroundSurface course, GroundHandlingProfile handlingProfile,
             Transform[] wheelModels, GroundTuning tuningOverride = null, GroundCarRig rig = null)

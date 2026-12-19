@@ -37,7 +37,7 @@ namespace BurnWindow
             RivalTemperament temperament = RivalTemperament.For(id);
             float talent = Mathf.Lerp(1.02f, .96f, Mathf.InverseLerp(34f, 40f, 74f - temperament.OrbitalPace));
             bool arcade = vehicle is GroundDriving { Arcade: true };
-            pace = riding ? 46f : arcade ? LeadArcadePace : 50f;
+            pace = riding ? 46f : arcade ? LeadArcadePace * profile.PaceScale : 50f;
             pace *= talent * (difficulty == ArcadeDifficulty.Easy ? .86f : difficulty == ArcadeDifficulty.Hard ? 1.04f : .97f);
             // How hard it corners and how late it brakes.
             drive = talent * (riding ?

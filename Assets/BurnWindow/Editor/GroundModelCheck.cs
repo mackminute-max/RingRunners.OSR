@@ -13,14 +13,21 @@ namespace BurnWindow.Editor
         [MenuItem(GameProfile.Title + "/Check Ground Car Model")]
         public static void Run()
         {
-            var report = new StringBuilder("Ground car model check\n");
             bool ok = true;
-            var prefab = Resources.Load<GameObject>("Ground/Vanden_V720R");
+            foreach (string model in new[] { GroundHandlingProfile.SportsModel, GroundHandlingProfile.RacingModel })
+                ok &= Check(model);
+            Exit(ok);
+        }
+
+        private static bool Check(string model)
+        {
+            var report = new StringBuilder($"Ground car model check: {model}\n");
+            bool ok = true;
+            var prefab = Resources.Load<GameObject>(model);
             if (prefab == null)
             {
-                Debug.LogError("Ground car model missing from Resources/Ground/Vanden_V720R");
-                Exit(false);
-                return;
+                Debug.LogError($"Ground car model missing from Resources/{model}");
+                return false;
             }
             GameObject car = Object.Instantiate(prefab);
             Transform root = car.transform;
@@ -80,7 +87,7 @@ namespace BurnWindow.Editor
             Object.DestroyImmediate(car);
             report.AppendLine(ok ? "PASS" : "FAIL");
             Debug.Log(report.ToString());
-            Exit(ok);
+            return ok;
         }
 
         private static void Exit(bool ok)

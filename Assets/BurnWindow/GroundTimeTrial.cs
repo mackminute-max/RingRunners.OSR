@@ -37,12 +37,19 @@ namespace BurnWindow
         private MotorcycleVerification bikeCheck;
         private GroundHandlingVerification handlingCheck;
         private GroundSlideVerification slideCheck;
+        private GroundClassVerification classCheck;
 
         private void Awake()
         {
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.GroundClassSmoke)
+            {
+                classCheck = new GroundClassVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.GroundSlideSmoke)
             {
                 slideCheck = new GroundSlideVerification(transform);
@@ -65,6 +72,11 @@ namespace BurnWindow
             timing = new TimedGates(course.Gates, laps, allowLapSkip: false, missRadius: course.MissRadius);
             bool useBike = seasonEvent == null && TitanHub.GroundMotorcycle;
             Vehicle selected = CareerProfile.Current.SelectedVehicle(Discipline.Ground);
+            // Verification runs can put a given car on the grid: -ground-car vanden-v990x.
+            int carArgument = Array.IndexOf(TrialVerification.Arguments, "-ground-car");
+            if (TrialVerification.Active && carArgument >= 0 && carArgument + 1 < TrialVerification.Arguments.Length &&
+                VehicleCatalog.Find(TrialVerification.Arguments[carArgument + 1]) is { Discipline: Discipline.Ground } forced)
+                selected = forced;
             Transform shell;
             (vehicle, shell, wheels) = CreateVehicle(transform, course, useBike, Contact, selected.Paint,
                 useBike ? null : selected.CreateGroundHandlingProfile(), groundSession);
@@ -75,7 +87,8 @@ namespace BurnWindow
             {
                 int[] ids = seasonEvent?.RivalIds ?? ArcadeRace.DefaultRivals;
                 rivals = new GroundRival[ids.Length];
-                Vehicle stock = VehicleCatalog.Stock(Discipline.Ground);
+                // Rivals race in the player's class, in the same car.
+                Vehicle stock = useBike ? VehicleCatalog.Stock(Discipline.Ground) : selected;
                 for (int i = 0; i < rivals.Length; i++)
                     rivals[i] = new GroundRival(transform, course, ids[i], difficulty,
                         groundSession.VehicleProfile(stock.CreateGroundHandlingProfile()), useBike);
@@ -139,7 +152,7 @@ namespace BurnWindow
             Color? paint = null, GroundHandlingProfile profile = null, GroundSession playerSession = null,
             GroundTuning tuningOverride = null)
         {
-            var body = new GameObject(useBike ? MotorcycleDriving.Name : GroundCourse.Car);
+            var body = new GameObject(useBike ? MotorcycleDriving.Name : "Ground car");
             body.transform.SetParent(parent, false);
             var collider = body.AddComponent<BoxCollider>();
             collider.center = useBike ? new Vector3(0f, .42f, 0f) : new Vector3(0f, .63f, 0f);
@@ -157,7 +170,7 @@ namespace BurnWindow
             }
 
             profile = playerSession?.PlayerProfile(profile) ?? profile ?? GroundHandlingProfile.Club();
-            (Transform model, Transform[] carWheels, GroundCarRig rig) = CreateBody(body.transform, paint, profile.WheelRadius);
+            (Transform model, Transform[] carWheels, GroundCarRig rig) = CreateBody(body.transform, paint, profile);
             if (rig != null)
             {
                 // Fit the physics to the model: wheel positions and size, ride height, chassis box, hood seat.
@@ -246,7 +259,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || smoke || arcadeSmoke || championshipSmoke || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
             {
@@ -297,6 +310,11 @@ namespace BurnWindow
         private void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (classCheck != null)
+            {
+                classCheck.Step(dt);
+                return;
+            }
             if (slideCheck != null)
             {
                 slideCheck.Step(dt);
@@ -443,6 +461,13 @@ namespace BurnWindow
             float weight = Mathf.Lerp(1f, -Physics.gravity.y / 9.81f, arcadeCar ? .5f : 1f);
             float cornering = (riding ? 3.1f * skill * skill : arcadeCar ? 17f * skill * skill : 8.6f * skill * skill) * weight;
             float braking = (riding ? 4.8f : arcadeCar ? 12f : 6.8f) * skill * weight;
+            // A Racing class car corners and stops harder than the Club the numbers above were set for.
+            if (arcadeCar && vehicle is GroundDriving planned)
+            {
+                // Planned with a little margin: the extra grip comes with much higher speeds.
+                cornering *= Mathf.Lerp(1f, planned.CorneringScale, .8f);
+                braking *= planned.BrakingScale;
+            }
             // Rival riders look far enough ahead to brake from their speed; skill 1 is the plain solo guide.
             float horizon = arcadeCar || (riding && skill != 1f) ? 260f : 105f;
             for (float ahead = 0f; ahead < horizon; ahead += 8f)
@@ -576,7 +601,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));
@@ -671,24 +696,27 @@ namespace BurnWindow
         void IRacePauseActions.RestartRace() => Restart();
         void IRacePauseActions.ReturnToRacingHub() => ReturnToHub();
 
-        internal const string GroundCarModel = "Ground/Vanden_V720R";
         private static readonly string[] WheelNames = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
 
-        // Vanden V-720R Club Touring, built by tools/blender/vanden_v720r.py. The model sets the car's
-        // geometry: CreateBody reads its wheel hubs, wheel size and body size into a GroundCarRig, and the
-        // physics is fitted to that. Its origin is 0.23 m above the ground at rest.
-        private static (Transform, Transform[], GroundCarRig) CreateBody(Transform root, Color? paint, float wheelRadius)
+        // Each car's model comes from its profile: the Vanden V-720R (Sports, tools/blender/vanden_v720r.py) or
+        // the V-990X (Racing, tools/blender/vanden_v990x.py). The model sets the car's geometry: CreateBody
+        // reads its wheel hubs, wheel size and body size into a GroundCarRig, and the physics is fitted to that.
+        // Its origin is 0.23 m above the ground at rest.
+        private static (Transform, Transform[], GroundCarRig) CreateBody(Transform root, Color? paint,
+            GroundHandlingProfile profile)
         {
-            var prefab = Resources.Load<GameObject>(GroundCarModel);
+            float wheelRadius = profile.WheelRadius;
+            var prefab = Resources.Load<GameObject>(profile.Model);
             if (prefab == null)
                 return GreyBox(root, paint, wheelRadius);
             // The imported root carries Unity's FBX axis conversion, so it hangs under a clean body transform,
             // through an offset that centres the model between its wheels.
-            var shell = new GameObject("V-720R body").transform;
+            string modelName = prefab.name;
+            var shell = new GameObject(modelName + " body").transform;
             shell.SetParent(root, false);
-            var offset = new GameObject("V-720R centring").transform;
+            var offset = new GameObject(modelName + " centring").transform;
             offset.SetParent(shell, false);
-            Instantiate(prefab, offset, false).name = "V-720R model";
+            Instantiate(prefab, offset, false).name = modelName + " model";
             var cache = new System.Collections.Generic.Dictionary<string, Material>();
             foreach (Renderer renderer in shell.GetComponentsInChildren<Renderer>())
             {
@@ -697,7 +725,7 @@ namespace BurnWindow
                 {
                     string key = materials[i] != null ? materials[i].name : "";
                     if (!cache.TryGetValue(key, out Material material))
-                        cache[key] = material = V720RMaterial(key, paint);
+                        cache[key] = material = CarMaterial(key, paint);
                     materials[i] = material;
                 }
                 renderer.sharedMaterials = materials;
@@ -783,21 +811,26 @@ namespace BurnWindow
             return null;
         }
 
-        private static Material V720RMaterial(string name, Color? paint)
+        // Car materials are named <model>_<part>, such as V720R_Paint or V990X_Gunmetal.
+        private static Material CarMaterial(string name, Color? paint)
         {
             static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out Color c) ? c : Color.magenta;
-            (Color color, float gloss, float metal, Color emission) = name switch
+            string part = name.Substring(name.IndexOf('_') + 1);
+            (Color color, float gloss, float metal, Color emission) = part switch
             {
-                _ when name.StartsWith("V720R_Paint") => (paint ?? Hex("8C202B"), .55f, 0f, Color.black),
-                _ when name.StartsWith("V720R_Livery_Ivory") => (Hex("E3D9C2"), .5f, 0f, Color.black),
-                _ when name.StartsWith("V720R_Livery_Burgundy") => (Hex("8C202B"), .55f, 0f, Color.black),
-                _ when name.StartsWith("V720R_Vent") => (Hex("1E2024"), .5f, .6f, Color.black),
-                _ when name.StartsWith("V720R_Glass") => (Hex("16191D"), .9f, .2f, Color.black),
-                _ when name.StartsWith("V720R_Tire") => (Hex("141516"), .05f, 0f, Color.black),
-                _ when name.StartsWith("V720R_WheelCover") => (Hex("33373C"), .45f, .35f, Color.black),
-                _ when name.StartsWith("V720R_Emblem") => (Hex("C9C3B4"), .6f, .3f, Color.black),
-                _ when name.StartsWith("V720R_Light_White") => (Hex("F4F6FF"), .7f, 0f, new Color(1.6f, 1.6f, 1.7f)),
-                _ when name.StartsWith("V720R_Light_Red") => (Hex("C0140F"), .7f, 0f, new Color(1.8f, .08f, .04f)),
+                _ when part.StartsWith("Paint") => (paint ?? Hex("8C202B"), .55f, 0f, Color.black),
+                _ when part.StartsWith("Livery_Ivory") => (Hex("E3D9C2"), .5f, 0f, Color.black),
+                _ when part.StartsWith("Livery_Burgundy") => (Hex("8C202B"), .55f, 0f, Color.black),
+                _ when part.StartsWith("Vent") => (Hex("1E2024"), .5f, .6f, Color.black),
+                _ when part.StartsWith("Glass") => (Hex("16191D"), .9f, .2f, Color.black),
+                _ when part.StartsWith("Tire") => (Hex("141516"), .05f, 0f, Color.black),
+                _ when part.StartsWith("WheelCover") => (Hex("33373C"), .45f, .35f, Color.black),
+                _ when part.StartsWith("Emblem") => (Hex("C9C3B4"), .6f, .3f, Color.black),
+                _ when part.StartsWith("Gunmetal") => (Hex("4A4E54"), .55f, .7f, Color.black),
+                _ when part.StartsWith("Titanium") => (Hex("6B6F75"), .5f, .8f, Color.black),
+                _ when part.StartsWith("Gold") => (Hex("C99A2E"), .6f, .8f, Color.black),
+                _ when part.StartsWith("Light_White") => (Hex("F4F6FF"), .7f, 0f, new Color(1.6f, 1.6f, 1.7f)),
+                _ when part.StartsWith("Light_Red") => (Hex("C0140F"), .7f, 0f, new Color(1.8f, .08f, .04f)),
                 _ => (Hex("292D32"), .2f, 0f, Color.black),
             };
             Material material = GroundCourse.Material(color);

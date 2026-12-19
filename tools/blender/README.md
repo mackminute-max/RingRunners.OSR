@@ -27,3 +27,11 @@ pylon. See `TRACKSIDE.md` for origins, sockets and materials. Rebuild and re-exp
 
 The FBX metas keep Read/Write on so the venue can static-batch them. Check an import with
 `-executeMethod BurnWindow.Editor.TrackKitCheck.Run`. The Ringward Dome course (`RingwardDome.cs`) places them.
+
+`vanden_v990x.py` builds the Vanden V-990X Factory Racing Prototype (Racing class), from Mack's V-990X
+turnarounds, at the same smoothness as the V-720R. Rebuild and re-export into Unity from the repo root:
+
+    bash tools/blender/run_blender.sh tools/blender/vanden_v990x.py <scratch-dir> --render --fbx "E:/BurnWindow/Assets/BurnWindow/Resources/Ground/Vanden_V990X.fbx"
+
+Each Ground car's model path is on its handling profile (`GroundHandlingProfile.Model`); materials are named
+`<model>_<part>` (`V990X_Paint`, `V990X_Gunmetal`...) and `GroundTimeTrial.CarMaterial` maps the part names.

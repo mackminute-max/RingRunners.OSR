@@ -65,7 +65,8 @@ namespace BurnWindow
         internal string Summary => $"{competitorName.ToUpperInvariant()}  #{number:00}   /   LVL {CareerLevel}   /   {credits:N0} CR";
 
         internal bool IsOwned(Vehicle vehicle) => vehicle != null &&
-            (vehicle.Id == VehicleCatalog.Stock(vehicle.Discipline).Id || Array.IndexOf(ownedVehicleIds, vehicle.Id) >= 0);
+            (vehicle.Id == VehicleCatalog.Stock(vehicle.Discipline).Id || (vehicle.Cost == 0 && vehicle.RequiredLevel <= 1) ||
+             Array.IndexOf(ownedVehicleIds, vehicle.Id) >= 0);
 
         internal bool CanBuy(Vehicle vehicle) => vehicle != null && !IsOwned(vehicle) &&
             CareerLevel >= vehicle.RequiredLevel && credits >= vehicle.Cost;

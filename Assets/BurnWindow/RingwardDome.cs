@@ -806,6 +806,9 @@ namespace BurnWindow
             var views = new (string Name, float Station, float Offset, float Height, float Look, float Pitch)[]
             {
                 ("grid", 0f, 3f, 2.2f, 0f, 4f),
+                // The player's car on pole, from behind and from ahead.
+                ("car", GroundTimeTrial.GridStation - 7f, GroundTimeTrial.GridLane, 2.4f, 0f, 12f),
+                ("car-front", GroundTimeTrial.GridStation + 6.5f, GroundTimeTrial.GridLane + 2.5f, 1.4f, 160f, 6f),
                 ("gantry", -60f, -6f, 6f, 0f, 2f),
                 ("stands", 260f, 11f * Course.Infield, 3f, -32f * Course.Infield, 4f),
                 ("turn", Course.Length * .31f, 5f, 1.8f, -20f, 2f),
