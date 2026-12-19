@@ -43,6 +43,13 @@ namespace BurnWindow
             float rightWidth = Mathf.Min(340f, center - 2f * Margin);
             float right = width - rightWidth - Margin;
             bool orbital = this == Orbital;
+            if (this == Ground)
+            {
+                DrawGroundTiming(timing);
+                DrawGroundCenter(center, centerWidth, timing, arcade);
+                DrawGroundStandings(ghost, arcade);
+                return;
+            }
             if (!orbital)
                 Text(new Rect(right, 14, rightWidth, 25), name, 20, phosphor, TextAnchor.MiddleRight, title: true);
             Text(new Rect(right, 39, rightWidth, 43), TimeText(timing.AdjustedTime), 39, phosphor, TextAnchor.MiddleRight);
@@ -97,6 +104,86 @@ namespace BurnWindow
                     ghost?.Best == null ? "PERSONAL BEST  —" : $"PERSONAL BEST  {TimeText(ghost.Best.OfficialTime)}");
                 Text(new Rect(left, standingsY + 1, orbital ? 258 : 310, 22), best, 15, phosphor);
             }
+        }
+
+        // Ground (Mack, 2026-12-19): no track name; the clock, penalties and splits sit top left above the
+        // personal best or the race order, and the right side is left for the mini-map.
+        private void DrawGroundTiming(TimedGates timing)
+        {
+            const float width = 300f;
+            Text(new Rect(Margin, 10, width, 43), TimeText(timing.AdjustedTime), 39, phosphor);
+            string penalty = !timing.Finished && timing.LastPenalty != null && timing.Elapsed - timing.LastPenaltyAt <= 3f
+                ? timing.LastPenalty : "PENALTIES";
+            Text(new Rect(Margin, 54, width, 19), $"{penalty}  +{timing.Penalty:0.00} s", 14,
+                timing.Penalty > 0f ? alert : muted);
+            const float sectorWidth = width / 3f;
+            for (int sector = 0; sector < 3; sector++)
+            {
+                string time = timing.CompletedSectors > sector ? TimeText(timing.SectorTime(sector)) : "—";
+                Text(new Rect(Margin + sector * sectorWidth, 74, sectorWidth - 4f, 18),
+                    $"S{sector + 1}  {time}", 12, muted);
+            }
+        }
+
+        private void DrawGroundCenter(float center, float centerWidth, TimedGates timing, ArcadeRace arcade)
+        {
+            ArcadeRace.Entry[] order = arcade?.Standings;
+            int position = order == null ? 0 : System.Array.FindIndex(order, entry => entry.Index == 0) + 1;
+            Field(center, "POSITION", order == null ? "SOLO" : $"{position:00} / {order.Length:00}");
+            Field(center + centerWidth * .5f, "GATE", GateProgress(timing));
+            if (timing.LapCount > 1)
+            {
+                Text(new Rect(center, 62, centerWidth, 21), $"LAP {timing.CurrentLap} / {timing.LapCount}",
+                    15, phosphor, TextAnchor.MiddleCenter);
+                int best = timing.BestLapIndex;
+                if (best >= 0 && !timing.Finished && arcade?.Player.Retired != true)
+                {
+                    Text(new Rect(center, 83, centerWidth, 20), $"BEST LAP  {TimeText(timing.LapTime(best))}",
+                        15, muted, TextAnchor.MiddleCenter);
+                    int last = timing.CompletedLaps - 1;
+                    if (timing.Elapsed - timing.LastLapAt < 3f)
+                        Text(new Rect(center, 104, centerWidth, 22), $"LAP {last + 1}  {TimeText(timing.LapTime(last))}",
+                            19, best == last ? alert : phosphor, TextAnchor.MiddleCenter);
+                }
+            }
+        }
+
+        private const float GroundStandingsTop = 102f;
+
+        private void DrawGroundStandings(TrialGhost ghost, ArcadeRace arcade)
+        {
+            ArcadeRace.Entry[] order = arcade?.Standings;
+            if (order != null)
+                DrawStandings(arcade, order, Margin, GroundStandingsTop);
+            else
+            {
+                string best = ghost?.SaveError ?? (ghost?.NewBest == true ? "NEW PERSONAL BEST" :
+                    ghost?.Best == null ? "PERSONAL BEST  —" : $"PERSONAL BEST  {TimeText(ghost.Best.OfficialTime)}");
+                Text(new Rect(Margin, GroundStandingsTop + 1, 310, 22), best, 15, phosphor);
+            }
+        }
+
+        // The track map in the top right corner (Mack, 2026-12-19), clear of the centre position/gate block.
+        internal Rect GroundMapRect(float width, float height)
+        {
+            const float centerRight = 238f * .5f + 12f;
+            float size = Mathf.Clamp(Mathf.Min(height * .32f, width * .5f - centerRight - Margin), 120f, 190f);
+            return new Rect(width - Margin - size, 12f, size, size);
+        }
+
+        internal TrackMiniMap CreateMiniMap(GroundCourse course) =>
+            new(course, phosphor, new Color(shadow.r, shadow.g, shadow.b, .95f), Color.white);
+
+        internal void DrawMiniMap(Rect rect, TrackMiniMap map, Vector3 player, Vector3[] rivals)
+        {
+            if (map == null || Event.current.type != EventType.Repaint)
+                return;
+            RetroConsole.Fill(rect, new Color(shadow.r, shadow.g, shadow.b, .42f));
+            GUI.DrawTexture(rect, map.Texture);
+            if (rivals != null)
+                foreach (Vector3 rival in rivals)
+                    map.Dot(rect, rival, 7f, shadow, alert);
+            map.Dot(rect, player, 10f, shadow, phosphor);
         }
 
         private void Field(float x, string label, string value)
