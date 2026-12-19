@@ -14,6 +14,16 @@ namespace BurnWindow
             Camera camera = background.GetComponent<Camera>();
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = RetroConsole.ScreenInk;
+            if (!FrontEnd.Legacy)
+            {
+                var menu = new GameObject("Racing menu");
+                menu.transform.SetParent(transform, false);
+                menu.AddComponent<RacingMenu>().Open();
+                if (TrialVerification.Has(FrontEnd.SmokeFlag))
+                    FrontEndVerification.Begin();
+                return;
+            }
+
             var host = new GameObject("Racing hub");
             host.transform.SetParent(transform, false);
             var hub = host.AddComponent<TitanHub>();

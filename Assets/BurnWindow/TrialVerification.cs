@@ -34,7 +34,7 @@ namespace BurnWindow
                          Has("-orbital-cup-smoke") || Has("-orbital-modified-smoke") ||
                          Has("-titan-impact-smoke") || Has("-orbital-impact-smoke") || Has("-titan-solo-smoke") || Has("-orbital-solo-smoke") ||
                          HoverSmoke || GroundSmoke || GroundHandlingSmoke || GroundSlideSmoke || GroundClassSmoke ||
-                         GroundArcadeSmoke || CitySmoke || ProvingGroundSmoke)
+                         GroundArcadeSmoke || CitySmoke || ProvingGroundSmoke || Has(FrontEnd.SmokeFlag))
                     folder = Path.Combine(Path.GetTempPath(), "BurnWindowVerification", Guid.NewGuid().ToString("N"));
                 return folder;
             }

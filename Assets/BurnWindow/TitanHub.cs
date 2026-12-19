@@ -13,15 +13,15 @@ namespace BurnWindow
         private static int titanTrial;
         private static int orbitalTrial = -1;
         private static int hoverTrack;
-        internal static bool GroundMotorcycle { get; private set; }
-        internal static int GroundCourseIndex { get; private set; }
-        internal static int GroundLaps { get; private set; } = 3;
-        private static readonly int[] GroundLapChoices = { 2, 3, 5, 10 };
+        internal static bool GroundMotorcycle { get; set; }
+        internal static int GroundCourseIndex { get; set; }
+        internal static int GroundLaps { get; set; } = 3;
+        internal static readonly int[] GroundLapChoices = { 2, 3, 5, 10 };
 
         private static void CycleGroundCourse() => GroundCourseIndex = (GroundCourseIndex + 1) % GroundLayout.Count;
         private const string SkyKey = "ground-night-sky";
         internal static bool GroundNight => PlayerPrefs.GetInt(SkyKey, 0) != 0;
-        private static void ToggleGroundSky() => PlayerPrefs.SetInt(SkyKey, GroundNight ? 0 : 1);
+        internal static void ToggleGroundSky() => PlayerPrefs.SetInt(SkyKey, GroundNight ? 0 : 1);
 
         private static void CycleGroundLaps() =>
             GroundLaps = GroundLapChoices[(Array.IndexOf(GroundLapChoices, GroundLaps) + 1) % GroundLapChoices.Length];

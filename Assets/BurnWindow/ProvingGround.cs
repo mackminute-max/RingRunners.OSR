@@ -128,6 +128,8 @@ namespace BurnWindow
 
         private void OnGUI()
         {
+            if (PauseMenu.FreeLookActive)
+                return;
             float scale = Mathf.Min(Screen.width / 1024f, Screen.height / 576f);
             float width = Screen.width / scale;
             float height = Screen.height / scale;

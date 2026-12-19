@@ -87,13 +87,22 @@ namespace BurnWindow
         private static DevPanel instance;
         internal static ControllerTuning Settings { get; private set; } = new();
 
-        internal static bool BlocksControls =>
-            instance != null && (instance.open || instance.toggleFrame == Time.frameCount);
+        internal static bool BlocksControls => PanelBlocks || PauseMenu.Blocks;
+        // This panel alone: open, or closed on this frame.
+        internal static bool PanelBlocks => instance != null && (instance.open || instance.toggleFrame == Time.frameCount);
+        internal static bool TuningOpen => instance != null && instance.open;
+        internal static bool Telemetry
+        {
+            get => instance != null && instance.groundTelemetry;
+            set { if (instance != null) instance.groundTelemetry = value; }
+        }
         internal static bool GroundEditorCapturesKeyboard => instance != null && !instance.open &&
             instance.editorSession == GroundSession.Active && instance.groundEditor?.CapturesKeyboard == true;
 
         private IRacePauseActions raceActions;
         private bool open;
+        // Opened from the Ground pause menu's Dev tools: only the Car and Motorcycle tabs, and closing returns there.
+        private bool embedded;
         private bool dirty;
         private bool saveFailed;
         private bool confirmingReset;
@@ -116,7 +125,7 @@ namespace BurnWindow
         private bool HoverSelected => tab == HoverTab;
         private bool GroundSelected => tab is CarTab or MotorcycleTab;
         private bool MotorcycleSelected => tab == MotorcycleTab;
-        private static bool CanOpenProvingGround => !TitanHub.GroundMotorcycle &&
+        internal static bool CanOpenProvingGround => !TitanHub.GroundMotorcycle &&
             SceneManager.GetActiveScene().name != TrialCourses.ProvingGround &&
             Application.CanStreamedLevelBeLoaded(TrialCourses.ProvingGround);
         private (GroundChannel Channel, string Label)[] GroundRows => MotorcycleSelected ? MotorcycleRows : CarRows;
@@ -140,7 +149,8 @@ namespace BurnWindow
             Settings = ControllerTuning.Load();
             AudioListener.volume = Settings.MasterVolume;
             ApplyDisplay();
-            var host = new GameObject("Developer Panel", typeof(DevPanel));
+            Smoothing.Apply();
+            var host = new GameObject("Developer Panel", typeof(DevPanel), typeof(PauseMenu));
             DontDestroyOnLoad(host);
             instance = host.GetComponent<DevPanel>();
         }
@@ -153,6 +163,7 @@ namespace BurnWindow
             if (open)
             {
                 open = false;
+                embedded = false;
                 Time.timeScale = resumeScale;
                 AudioListener.pause = resumeAudioPause;
                 SaveIfChanged();
@@ -190,6 +201,14 @@ namespace BurnWindow
                 groundTelemetry = !groundTelemetry;
 
             Gamepad pad = TrialInput.Pad;
+            // Outside legacy smoke runs the pause menu owns Start, F1 and Esc; this panel only opens from its Dev tools.
+            if (!open && !FrontEnd.Legacy)
+                return;
+            if (embedded && pad?.buttonEast.wasPressedThisFrame == true)
+            {
+                Toggle();
+                return;
+            }
             if (confirmingReset)
             {
                 ReadResetConfirmation(pad);
@@ -209,9 +228,13 @@ namespace BurnWindow
                 return;
             }
 
-            if (!feedbackSelected && (Input.GetKeyDown(KeyCode.PageUp) || pad?.leftShoulder.wasPressedThisFrame == true))
+            bool previousTab = Input.GetKeyDown(KeyCode.PageUp) || pad?.leftShoulder.wasPressedThisFrame == true;
+            bool nextTab = Input.GetKeyDown(KeyCode.PageDown) || pad?.rightShoulder.wasPressedThisFrame == true;
+            if (embedded && (previousTab || nextTab))
+                SelectTab(tab == CarTab ? MotorcycleTab : CarTab);
+            else if (!feedbackSelected && previousTab)
                 SelectTab((tab + TabCount - 1) % TabCount);
-            if (!feedbackSelected && (Input.GetKeyDown(KeyCode.PageDown) || pad?.rightShoulder.wasPressedThisFrame == true))
+            else if (!feedbackSelected && nextTab)
                 SelectTab((tab + 1) % TabCount);
 
             int up = Input.GetKeyDown(KeyCode.UpArrow) || pad?.dpad.up.wasPressedThisFrame == true ? 1 : 0;
@@ -352,6 +375,46 @@ namespace BurnWindow
                 _ => GroundStabilityAssist.Off
             };
             instance?.GroundSelectionChanged();
+        }
+
+        internal static void OpenTuning(bool motorcycle)
+        {
+            if (instance == null || instance.open)
+                return;
+            instance.Toggle();
+            instance.embedded = true;
+            instance.tab = motorcycle ? MotorcycleTab : CarTab;
+            instance.row = 0;
+        }
+
+        internal static void OpenProfileEditor()
+        {
+            if (instance == null || GroundSession.Active?.Player == null)
+                return;
+            instance.editorSession = GroundSession.Active;
+            instance.groundEditor = new GroundProfileEditor(instance.editorSession);
+        }
+
+        internal static void MarkChanged()
+        {
+            if (instance != null)
+                instance.dirty = true;
+        }
+
+        internal static void SaveNow() => instance?.SaveIfChanged();
+
+        internal static void SetVolume(float value) => instance?.ChangeVolume(Mathf.Clamp01(value));
+
+        internal static void ApplyDisplayNow() => ApplyDisplay();
+
+        internal static void ExportAll(out string status, out string path)
+        {
+            status = path = null;
+            if (instance == null)
+                return;
+            instance.ExportTunings();
+            status = instance.tuningExportStatus;
+            path = instance.tuningExportPath;
         }
 
         private void GroundSelectionChanged()
@@ -666,7 +729,7 @@ namespace BurnWindow
         private void DrawGroundTools()
         {
             GroundDriving car = GroundSession.Active?.Player;
-            if (car == null || (!groundTelemetry && groundEditor == null))
+            if (car == null || (!groundTelemetry && groundEditor == null) || PauseMenu.FreeLookActive)
                 return;
 
             Matrix4x4 previousMatrix = GUI.matrix;
@@ -701,7 +764,8 @@ namespace BurnWindow
             float y = (height - panelHeight) * .5f;
             Rect panel = new(x, y, panelWidth, panelHeight);
             RetroConsole.Panel(panel, strong: true);
-            Title(new Rect(x + 25f, y + 15f, 410f, 26f), SceneManager.GetActiveScene().name == TrialCourses.Menu ? "OPTIONS" : "RACE PAUSED", 21, Accent);
+            Title(new Rect(x + 25f, y + 15f, 410f, 26f), embedded ? "DEV TOOLS" :
+                SceneManager.GetActiveScene().name == TrialCourses.Menu ? "OPTIONS" : "RACE PAUSED", 21, Accent);
             string subtitle = tab switch
             {
                 OptionsTab => "DISPLAY AND CONTROL LAYOUT",
@@ -718,7 +782,14 @@ namespace BurnWindow
 
             const float tabWidth = 1002f / TabCount;
             for (int i = 0; i < Tabs.Length; i++)
-                DrawTab(new Rect(x + 25f + i * tabWidth, y + 79f, tabWidth - 7f, 32f), Tabs[i].Tab, Tabs[i].Label);
+                if (embedded)
+                {
+                    if (Tabs[i].Tab is CarTab or MotorcycleTab)
+                        DrawTab(new Rect(x + 25f + (Tabs[i].Tab - CarTab) * tabWidth * 2f, y + 79f, tabWidth * 2f - 7f, 32f),
+                            Tabs[i].Tab, Tabs[i].Label + " handling");
+                }
+                else
+                    DrawTab(new Rect(x + 25f + i * tabWidth, y + 79f, tabWidth - 7f, 32f), Tabs[i].Tab, Tabs[i].Label);
             if (OptionsSelected)
             {
                 DrawOptions(x, y);
@@ -813,11 +884,14 @@ namespace BurnWindow
                 OpenProvingGround();
 
             string message = saveFailed ? "Settings could not be saved. Close the panel to retry." :
+                embedded ? "Applies on resume. Dev tools > Export all tunings includes both ground profiles." :
                 "Applies on resume. Fuel > Export all tunings includes both ground profiles.";
-            Label(new Rect(x + 25f, y + 483f, 1000f, 22f), message, 15, saveFailed ? Accent : Muted);
-            Label(new Rect(x + 25f, y + 522f, 1000f, 22f),
-                TrialInput.Pad == null ? "Arrows to adjust   •   Enter to select   •   Page Up / Down for tabs" :
-                "D-pad to adjust   •   Cross to select   •   L1 / R1 for tabs", 14, Muted);
+            Label(new Rect(x + 25f, y + 483f, 1000f, 22f), message, 15, saveFailed ? Accent : Light);
+            Label(new Rect(x + 25f, y + 522f, 1000f, 22f), embedded
+                ? TrialInput.Pad == null ? "Arrows to adjust   •   Enter to select   •   Page Up / Down for car or motorcycle   •   Esc to go back" :
+                    "D-pad to adjust   •   Cross to select   •   L1 / R1 for car or motorcycle   •   Circle to go back"
+                : TrialInput.Pad == null ? "Arrows to adjust   •   Enter to select   •   Page Up / Down for tabs" :
+                "D-pad to adjust   •   Cross to select   •   L1 / R1 for tabs", 14, Light);
         }
 
         private void DrawGroundOptions(float x, float y)
