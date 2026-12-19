@@ -40,12 +40,19 @@ namespace BurnWindow
         private GroundSlideVerification slideCheck;
         private GroundClassVerification classCheck;
         private MotorcycleArcadeVerification bikeArcadeCheck;
+        private GroundRivalPaceVerification rivalPaceCheck;
 
         private void Awake()
         {
             groundSession = new GroundSession();
             previousFixedStep = Time.fixedDeltaTime;
             Time.fixedDeltaTime = .01f;
+            if (TrialVerification.RivalPaceSmoke)
+            {
+                rivalPaceCheck = new GroundRivalPaceVerification(transform);
+                Time.timeScale = 6f;
+                return;
+            }
             if (TrialVerification.BikeArcadeSmoke)
             {
                 bikeArcadeCheck = new MotorcycleArcadeVerification(transform);
@@ -253,7 +260,9 @@ namespace BurnWindow
             ghostSeen = sawBrake = sawShift = sawLean = sawTuck = false;
             topSpeed = 0f;
             maxContacts = 0;
-            Reposition(arcade == null ? 8f : GridStation, arcade == null ? 0f : GridLane);
+            // In a race the player starts at the back of the grid and has to work through the field.
+            Vector3 back = GridSlot(PlayerSlot);
+            Reposition(arcade == null ? 8f : GridStation + back.z, arcade == null ? 0f : GridLane + back.x);
             arcade?.Reset(false, vehicle.Body.position);
             haveBefore = false;
             course.SetGate(0);
@@ -261,10 +270,18 @@ namespace BurnWindow
             offroadCheck?.Reset();
         }
 
-        private Vector3 GridOffset(int slot)
+        private int PlayerSlot => rivals?.Length ?? 0;
+
+        private static Vector3 GridSlot(int slot) => new(slot % 2 == 1 ? -2f * GridLane : 0f, 0f, -8f * (slot / 2) - 2f * (slot % 2));
+
+        // Rival grid positions measured from pole (GroundRival.Reset places them from there). The player takes
+        // the last slot, so rival n starts in slot n - 1.
+        private Vector3 GridOffset(int rival)
         {
-            Vector3 local = new(slot % 2 == 1 ? -2f * GridLane : 0f, 0f, -8f * (slot / 2) - 2f * (slot % 2));
-            return course.Gates[0].Orientation * local;
+            int slot = rival - 1;
+            if (slot >= PlayerSlot)
+                slot++;
+            return course.Gates[0].Orientation * GridSlot(slot);
         }
 
         private void Reposition(float at, float lane = 0f)
@@ -312,7 +329,7 @@ namespace BurnWindow
 
         private void Update()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || smoke || arcadeSmoke || championshipSmoke ||
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || rivalPaceCheck != null || smoke || arcadeSmoke || championshipSmoke ||
                 TrialVerification.DunehammerDrive || DevPanel.BlocksControls)
                 return;
             if (DevPanel.GroundEditorCapturesKeyboard)
@@ -364,6 +381,11 @@ namespace BurnWindow
         private void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (rivalPaceCheck != null)
+            {
+                rivalPaceCheck.Step(dt);
+                return;
+            }
             if (bikeArcadeCheck != null)
             {
                 bikeArcadeCheck.Step(dt);
@@ -724,7 +746,7 @@ namespace BurnWindow
 
         private void LateUpdate()
         {
-            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null)
+            if (handlingCheck != null || slideCheck != null || classCheck != null || bikeArcadeCheck != null || rivalPaceCheck != null)
                 return;
 
             groundSession.UpdateHaptics(launched && !ResultsReady && (arcade == null || arcade.Player.Active));

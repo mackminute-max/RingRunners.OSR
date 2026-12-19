@@ -8,13 +8,13 @@ namespace BurnWindow
     {
         private const float PassClearance = 2.7f;
         private const float EdgeMargin = 1.6f;
-        private const float CommitSeconds = 1.6f;
+        private const float CommitSeconds = 1.9f;
 
         private readonly GroundCourse course;
         private readonly int id;
         private readonly RivalTemperament temperament;
         private readonly RivalSkill skill;
-        private readonly float lineWidth;
+        private readonly float lineWidth, precision;
         private readonly Opponent[] opponents = new Opponent[ArcadeRace.Names.Length];
         private float nextDecision, actionUntil, offset;
         private float? target;
@@ -30,12 +30,16 @@ namespace BurnWindow
         internal RivalTrafficAction Action { get; private set; }
         internal int Passes { get; private set; }
 
-        internal GroundRacecraft(GroundCourse course, int id, RivalSkill skill, float lineWidth)
+        // trafficId is who this driver is in the traffic list, when that differs from the temperament it races with
+        // (the rival pace test's pace setter is the player, 0, driving with a rival's temperament).
+        internal GroundRacecraft(GroundCourse course, int id, RivalSkill skill, float lineWidth, int trafficId = -1)
         {
             this.lineWidth = lineWidth;
             this.course = course;
-            this.id = id;
+            this.id = trafficId >= 0 ? trafficId : id;
             this.skill = skill;
+            // Ground rivals hold their line more tightly than the shared Titan skill levels suggest.
+            precision = Mathf.Min(1f, skill.LinePrecision + .2f);
             temperament = RivalTemperament.For(id);
         }
 
@@ -68,7 +72,7 @@ namespace BurnWindow
         {
             float reach = 30f + 30f * skill.Preview;
             float line = Bend(station) * 1.1f - Bend(station + reach) * .75f - Bend(station - reach) * .5f;
-            return Mathf.Clamp(line, -1f, 1f) * HalfRoom * lineWidth * Mathf.Clamp01(skill.LinePrecision + .1f) *
+            return Mathf.Clamp(line, -1f, 1f) * HalfRoom * lineWidth * Mathf.Clamp01(precision + .1f) *
                 Mathf.Lerp(.65f, 1f, Mathf.Abs(temperament.InsideLine));
         }
 
@@ -97,11 +101,11 @@ namespace BurnWindow
             if (corner && !inCorner)
                 cornerCount++;
             inCorner = corner;
-            float miss = (Mathf.PerlinNoise(id * 7.31f, cornerCount * .73f) - .5f) * (1f - skill.LinePrecision) * 4f;
+            float miss = (Mathf.PerlinNoise(id * 7.31f, cornerCount * .73f) - .5f) * (1f - precision) * 4f;
 
             bool decide = raceTime >= nextDecision;
             if (decide)
-                nextDecision = raceTime + skill.Reaction;
+                nextDecision = raceTime + skill.Reaction * .7f;
 
             int blocker = -1, attacker = -1, beside = -1;
             float blockerGap = float.PositiveInfinity, attackerGap = float.NegativeInfinity;
@@ -179,7 +183,7 @@ namespace BurnWindow
             if (blocker >= 0 && Mathf.Abs(blockerSide - lateral) < PassClearance - .3f)
             {
                 float gap = Action == RivalTrafficAction.Passing || Action == RivalTrafficAction.Counterpassing ?
-                    5f : temperament.PassingGap * .6f;
+                    4f : temperament.PassingGap * .4f;
                 targetSpeed = Mathf.Min(targetSpeed, Mathf.Max(8f, blockerSpeed + (blockerGap - gap) * 1.4f));
             }
             return offset;
@@ -208,9 +212,9 @@ namespace BurnWindow
                 float closing = speed - blockerSpeed;
                 bool attack = counter || temperament.Attack switch
                 {
-                    RivalAttack.Pressure => closing > -3f,
-                    RivalAttack.CornerExit => closing > 0f && (straight || blockerGap < 12f),
-                    _ => closing > 3f && straight
+                    RivalAttack.Pressure => closing > -5f,
+                    RivalAttack.CornerExit => closing > -1.5f && (straight || blockerGap < 14f),
+                    _ => closing > 1f && (straight || blockerGap < 9f)
                 };
 
                 // Take the side with room, preferring the inside of the next corner.
@@ -251,7 +255,7 @@ namespace BurnWindow
                         Action = RivalTrafficAction.HoldingInside;
                         actionUntil = raceTime + CommitSeconds;
                         break;
-                    case RivalDefense.Yield when attackerSpeed - speed > 6f:
+                    case RivalDefense.Yield when attackerSpeed - speed > 10f:
                         target = attackerSide > 0f ? -HalfRoom * .6f : HalfRoom * .6f;
                         Action = RivalTrafficAction.Yielding;
                         actionUntil = raceTime + CommitSeconds;
